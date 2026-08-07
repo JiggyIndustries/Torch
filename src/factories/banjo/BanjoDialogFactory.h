@@ -1,14 +1,27 @@
 #pragma once
 
 #include <factories/BaseFactory.h>
-#include "factories/bk64/BKHeaderExporter.h"
+#include "BanjoHeaderExporter.h"
+#include <algorithm>
+#include <vector>
 
-namespace BK64 {
+namespace Banjo {
 
 typedef struct DialogString {
     uint8_t cmd;
     std::string str;
+    // Tooie's cmd 0x03 carries one parameter byte between the command and the
+    // length. Kazooie never emits that command, so its entries leave this clear.
+    bool hasParam = false;
+    uint8_t param = 0;
 } DialogString;
+
+// Commands that take a parameter byte before the length. Empty for Kazooie.
+using DialogParamCmds = std::vector<uint8_t>;
+
+inline bool TakesParam(const DialogParamCmds& paramCmds, uint8_t cmd) {
+    return std::find(paramCmds.begin(), paramCmds.end(), cmd) != paramCmds.end();
+}
 
 // One language's dialog: the bottom text box plus the top one.
 typedef struct DialogLang {
@@ -51,14 +64,21 @@ class DialogModdingExporter : public BaseExporter {
 
 class DialogFactory : public BaseFactory {
   public:
+    // Kazooie by default; Tooie passes { 0x03 } for its parameterized command.
+    explicit DialogFactory(DialogParamCmds paramCmds = {}) : mParamCmds(std::move(paramCmds)) {
+    }
+
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Code, DialogCodeExporter) REGISTER(Header, BKHeaderExporter)
+        return { REGISTER(Code, DialogCodeExporter) REGISTER(Header, BanjoHeaderExporter)
                      REGISTER(Binary, DialogBinaryExporter) REGISTER(Modding, DialogModdingExporter) };
     }
     bool SupportModdedAssets() override {
         return true;
     }
+
+  private:
+    DialogParamCmds mParamCmds;
 };
-} // namespace BK64
+} // namespace Banjo

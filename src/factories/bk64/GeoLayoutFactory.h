@@ -1,7 +1,7 @@
 #pragma once
 
 #include <factories/BaseFactory.h>
-#include "factories/bk64/BKHeaderExporter.h"
+#include "factories/banjo/BanjoHeaderExporter.h"
 
 namespace BK64 {
 
@@ -70,7 +70,7 @@ class GeoLayoutFactory : public BaseFactory {
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Code, GeoLayoutCodeExporter) REGISTER(Header, BKHeaderExporter)
+        return { REGISTER(Code, GeoLayoutCodeExporter) REGISTER(Header, Banjo::BanjoHeaderExporter)
                      REGISTER(Binary, GeoLayoutBinaryExporter) REGISTER(Modding, GeoLayoutModdingExporter) };
     }
     bool SupportModdedAssets() override {

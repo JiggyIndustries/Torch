@@ -1,10 +1,13 @@
 #pragma once
 
 #include <factories/BaseFactory.h>
-#include "factories/bk64/BKHeaderExporter.h"
+#include "BanjoHeaderExporter.h"
 
-namespace BK64 {
+namespace Banjo {
 
+// Both games store an attract-mode demo as a u32 byte length, then this 6-byte sample
+// per entry. `unkFlag` is struct padding that no code reads; Tooie's first sample has a
+// non-zero value there.
 typedef struct ControllerInput {
     int8_t stickX;
     int8_t stickY;
@@ -41,11 +44,11 @@ class DemoInputFactory : public BaseFactory {
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Code, DemoInputCodeExporter) REGISTER(Header, BKHeaderExporter)
+        return { REGISTER(Code, DemoInputCodeExporter) REGISTER(Header, Banjo::BanjoHeaderExporter)
                      REGISTER(Binary, DemoInputBinaryExporter) REGISTER(Modding, DemoInputModdingExporter) };
     }
     bool SupportModdedAssets() override {
         return true;
     }
 };
-} // namespace BK64
+} // namespace Banjo

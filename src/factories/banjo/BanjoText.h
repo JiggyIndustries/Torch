@@ -15,7 +15,7 @@
 #define FORMAT_HEX(x, w) \
     std::hex << std::uppercase << std::setfill('0') << std::setw(w) << x << std::nouppercase << std::dec
 
-namespace BK64 {
+namespace Banjo {
 
 // Emit a text string for modding yaml.
 inline void EmitText(YAML::Emitter& out, const std::string& str) {
@@ -199,4 +199,18 @@ inline void EmitList(YAML::Emitter& out, const char* key, std::initializer_list<
     EmitList(out, key, values.begin(), (int)values.size());
 }
 
+} // namespace Banjo
+
+// Kazooie's factories call the modding readers from the BK64 namespace.
+namespace BK64 {
+using Banjo::DecodeText;
+using Banjo::EmitList;
+using Banjo::EmitText;
+using Banjo::ReadList;
+using Banjo::YamlEntry;
+using Banjo::YamlFail;
+using Banjo::YamlFloat;
+using Banjo::YamlKeys;
+using Banjo::YamlNumber;
+using Banjo::YamlShort;
 } // namespace BK64

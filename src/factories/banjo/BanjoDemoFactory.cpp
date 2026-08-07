@@ -1,4 +1,4 @@
-#include "DemoInputFactory.h"
+#include "BanjoDemoFactory.h"
 
 #include "Companion.h"
 #include "spdlog/spdlog.h"
@@ -6,9 +6,9 @@
 #include "utils/Decompressor.h"
 #include "utils/TorchUtils.h"
 
-#include "BKEmitText.h"
+#include "factories/banjo/BanjoText.h"
 
-namespace BK64 {
+namespace Banjo {
 
 ExportResult DemoInputCodeExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                            std::string& entryName, YAML::Node& node, std::string* replacement) {
@@ -32,7 +32,7 @@ ExportResult DemoInputCodeExporter::Export(std::ostream& write, std::shared_ptr<
     return offset;
 }
 
-ExportResult BK64::DemoInputBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult DemoInputBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                    std::string& entryName, YAML::Node& node, std::string* replacement) {
     auto writer = LUS::BinaryWriter();
     const auto demoInput = std::static_pointer_cast<DemoInputData>(raw);
@@ -52,7 +52,7 @@ ExportResult BK64::DemoInputBinaryExporter::Export(std::ostream& write, std::sha
     return std::nullopt;
 }
 
-ExportResult BK64::DemoInputModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult DemoInputModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                     std::string& entryName, YAML::Node& node,
                                                     std::string* replacement) {
     const auto demoInput = std::static_pointer_cast<DemoInputData>(raw);
@@ -144,4 +144,4 @@ std::optional<std::shared_ptr<IParsedData>> DemoInputFactory::parse_modding(std:
     return std::make_shared<DemoInputData>(inputs);
 }
 
-} // namespace BK64
+} // namespace Banjo

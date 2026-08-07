@@ -1,6 +1,6 @@
 #include "ConfigFactory.h"
 #include "BKByteUtils.h"
-#include "BKEmitText.h"
+#include "factories/banjo/BanjoText.h"
 #include "BKMapNames.h"
 #include "BKAssetTable.h"
 #include "Companion.h"

@@ -1,7 +1,7 @@
-#include "DialogFactory.h"
+#include "BanjoDialogFactory.h"
 
-#include "BKDialogShared.h"
-#include "BKEmitText.h"
+#include "BanjoDialogShared.h"
+#include "BanjoText.h"
 
 #include "Companion.h"
 #include "spdlog/spdlog.h"
@@ -15,7 +15,8 @@
 #define DIALOG_CMD_CLOSE 0x04
 #define DIALOG_TERMINATOR_SIZE 3
 
-namespace BK64 {
+
+namespace Banjo {
 
 static void WriteLangBlock(LUS::BinaryWriter& writer, const std::vector<DialogString>& bottom,
                            const std::vector<DialogString>& top) {
@@ -57,7 +58,7 @@ ExportResult DialogCodeExporter::Export(std::ostream& write, std::shared_ptr<IPa
     return offset;
 }
 
-ExportResult BK64::DialogBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::DialogBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                 std::string& entryName, YAML::Node& node, std::string* replacement) {
     auto writer = LUS::BinaryWriter();
     const auto dialog = std::static_pointer_cast<DialogData>(raw);
@@ -80,7 +81,7 @@ ExportResult BK64::DialogBinaryExporter::Export(std::ostream& write, std::shared
     return std::nullopt;
 }
 
-ExportResult BK64::DialogModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::DialogModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                  std::string& entryName, YAML::Node& node, std::string* replacement) {
     const auto dialog = std::static_pointer_cast<DialogData>(raw);
     const auto symbol = GetSafeNode(node, "symbol", entryName);
@@ -123,21 +124,30 @@ static void EnsureTerminator(std::vector<DialogString>& box) {
 // end, and whatever memory follows gets baked into the o2r as dialog text. Returns false once the
 // blob is exhausted so the caller stops rather than parsing the rest from nothing.
 static bool ReadEntries(LUS::BinaryReader& reader, uint8_t count, std::vector<DialogString>& box,
-                        const std::string& symbol, const char* boxName) {
+                        const std::string& symbol, const char* boxName, const DialogParamCmds& paramCmds) {
     for (uint8_t i = 0; i < count; i++) {
-        // cmd + length, then the string itself
+        // cmd + optional parameter + length, then the string itself
         if (!HasBytes(reader, 2)) {
-            SPDLOG_WARN("[BK64] Dialog {}: {} entry {} of {} runs past the end of the blob; dropping the rest.", symbol,
-                        boxName, i + 1, count);
+            SPDLOG_WARN("[Banjo] Dialog {}: {} entry {} of {} runs past the end of the blob; dropping the rest.",
+                        symbol, boxName, i + 1, count);
             return false;
         }
 
         DialogString dialogString;
         dialogString.cmd = reader.ReadUByte();
+        if (TakesParam(paramCmds, dialogString.cmd)) {
+            if (!HasBytes(reader, 2)) {
+                SPDLOG_WARN("[Banjo] Dialog {}: {} entry {} of {} ends inside its parameter; dropping the rest.",
+                            symbol, boxName, i + 1, count);
+                return false;
+            }
+            dialogString.hasParam = true;
+            dialogString.param = reader.ReadUByte();
+        }
         auto strLen = reader.ReadUByte();
 
         if (!HasBytes(reader, strLen)) {
-            SPDLOG_WARN("[BK64] Dialog {}: {} entry {} of {} claims {} bytes the blob doesn't hold; dropping the rest.",
+            SPDLOG_WARN("[Banjo] Dialog {}: {} entry {} of {} claims {} bytes the blob doesn't hold; dropping the rest.",
                         symbol, boxName, i + 1, count, strLen);
             return false;
         }
@@ -149,7 +159,8 @@ static bool ReadEntries(LUS::BinaryReader& reader, uint8_t count, std::vector<Di
 }
 
 // One language: bottom box strings, then top box strings.
-static DialogLang ParseLangBlock(LUS::BinaryReader& reader, const std::string& symbol) {
+static DialogLang ParseLangBlock(LUS::BinaryReader& reader, const std::string& symbol,
+                                 const DialogParamCmds& paramCmds) {
     DialogLang lang;
 
     uint8_t bottomSize = 0;
@@ -157,9 +168,9 @@ static DialogLang ParseLangBlock(LUS::BinaryReader& reader, const std::string& s
 
     if (HasBytes(reader, 1)) {
         bottomSize = reader.ReadUByte();
-        bottomComplete = ReadEntries(reader, bottomSize, lang.bottom, symbol, "bottom");
+        bottomComplete = ReadEntries(reader, bottomSize, lang.bottom, symbol, "bottom", paramCmds);
     } else {
-        SPDLOG_WARN("[BK64] Dialog {}: blob ends before the bottom box count.", symbol);
+        SPDLOG_WARN("[Banjo] Dialog {}: blob ends before the bottom box count.", symbol);
     }
 
     // Banjo's Backpack still writes the bottom box's terminator entry after a zero count. Consume
@@ -178,7 +189,7 @@ static DialogLang ParseLangBlock(LUS::BinaryReader& reader, const std::string& s
     // A truncated bottom means every offset past it is guesswork, so don't invent a top from it.
     if (bottomComplete && HasBytes(reader, 1)) {
         const uint8_t topSize = reader.ReadUByte();
-        ReadEntries(reader, topSize, lang.top, symbol, "top");
+        ReadEntries(reader, topSize, lang.top, symbol, "top", paramCmds);
     }
 
     EnsureTerminator(lang.bottom);
@@ -199,7 +210,7 @@ std::optional<std::shared_ptr<IParsedData>> DialogFactory::parse(std::vector<uin
 
     if (header1 == DIALOG_HEADER_1 && header2 == DIALOG_HEADER_2 && header3 == DIALOG_HEADER_3) {
         // US/JP: 01 03 00, dialog data follows immediately
-        auto lang = ParseLangBlock(reader, symbol);
+        auto lang = ParseLangBlock(reader, symbol, mParamCmds);
         return std::make_shared<DialogData>(std::move(lang.bottom), std::move(lang.top));
     }
 
@@ -210,13 +221,13 @@ std::optional<std::shared_ptr<IParsedData>> DialogFactory::parse(std::vector<uin
         uint16_t germanOffset = reader.ReadUByte() | (reader.ReadUByte() << 8);
 
         // EN sits right here at byte 7; FR and DE we seek to.
-        auto english = ParseLangBlock(reader, symbol);
+        auto english = ParseLangBlock(reader, symbol, mParamCmds);
 
         reader.Seek(frenchOffset, LUS::SeekOffsetType::Start);
-        auto french = ParseLangBlock(reader, symbol);
+        auto french = ParseLangBlock(reader, symbol, mParamCmds);
 
         reader.Seek(germanOffset, LUS::SeekOffsetType::Start);
-        auto german = ParseLangBlock(reader, symbol);
+        auto german = ParseLangBlock(reader, symbol, mParamCmds);
 
         std::vector<DialogLang> extraLangs;
         extraLangs.push_back(std::move(french));
@@ -250,4 +261,4 @@ std::optional<std::shared_ptr<IParsedData>> DialogFactory::parse_modding(std::ve
     return std::make_shared<DialogData>(std::move(english.bottom), std::move(english.top), std::move(extraLangs));
 }
 
-} // namespace BK64
+} // namespace Banjo

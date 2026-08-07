@@ -1,7 +1,7 @@
 #include "MapFactory.h"
 
 #include "BKByteUtils.h"
-#include "BKEmitText.h"
+#include "factories/banjo/BanjoText.h"
 #include "BKResource.h"
 #include "Companion.h"
 #include "spdlog/spdlog.h"

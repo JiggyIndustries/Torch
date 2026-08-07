@@ -3,9 +3,9 @@
 #include "Companion.h"
 #include <factories/BaseFactory.h>
 
-namespace BK64 {
+namespace Banjo {
 
-class BKHeaderExporter : public BaseExporter {
+class BanjoHeaderExporter : public BaseExporter {
     ExportResult Export(std::ostream& write, std::shared_ptr<IParsedData> raw, std::string& entryName,
                         YAML::Node& node, std::string* replacement) override {
         const auto symbol = GetSafeNode(node, "symbol", entryName);
@@ -18,4 +18,4 @@ class BKHeaderExporter : public BaseExporter {
     }
 };
 
-} // namespace BK64
+} // namespace Banjo

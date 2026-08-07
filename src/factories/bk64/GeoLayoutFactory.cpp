@@ -12,7 +12,7 @@
 #include <map>
 #include <type_traits>
 
-#include "BKEmitText.h"
+#include "factories/banjo/BanjoText.h"
 
 namespace BK64 {
 

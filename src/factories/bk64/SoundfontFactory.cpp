@@ -680,23 +680,14 @@ void WriteSoundResource(const SoundfontData& font, const SoundfontSound& sound, 
     const bool hasEnv = env != font.mEnvelopes.end();
     writer.Write(static_cast<uint8_t>(hasEnv ? 1 : 0));
     if (hasEnv) {
-        writer.Write(env->second.attackTime);
-        writer.Write(env->second.decayTime);
-        writer.Write(env->second.releaseTime);
-        writer.Write(env->second.attackVolume);
-        writer.Write(env->second.decayVolume);
+        Banjo::WriteEnvelope(writer, env->second);
     }
 
     const auto keymap = font.mKeyMaps.find(sound.keyMapOffset);
     const bool hasKm = keymap != font.mKeyMaps.end();
     writer.Write(static_cast<uint8_t>(hasKm ? 1 : 0));
     if (hasKm) {
-        writer.Write(keymap->second.velocityMin);
-        writer.Write(keymap->second.velocityMax);
-        writer.Write(keymap->second.keyMin);
-        writer.Write(keymap->second.keyMax);
-        writer.Write(keymap->second.keyBase);
-        writer.Write(static_cast<uint8_t>(keymap->second.detune));
+        Banjo::WriteKeyMap(writer, keymap->second);
     }
 
     const auto wave = font.mWaves.find(sound.waveOffset);
@@ -710,25 +701,14 @@ void WriteSoundResource(const SoundfontData& font, const SoundfontSound& sound, 
         const bool hasLoop = wave->second.loopOffset != 0 && loop != font.mLoops.end();
         writer.Write(static_cast<uint8_t>(hasLoop ? 1 : 0));
         if (hasLoop) {
-            writer.Write(loop->second.start);
-            writer.Write(loop->second.end);
-            writer.Write(loop->second.count);
-            writer.Write(static_cast<uint32_t>(loop->second.state.size()));
-            for (int16_t value : loop->second.state) {
-                writer.Write(value);
-            }
+            Banjo::WriteLoop(writer, loop->second);
         }
 
         const auto book = font.mBooks.find(wave->second.bookOffset);
         const bool hasBook = wave->second.bookOffset != 0 && book != font.mBooks.end();
         writer.Write(static_cast<uint8_t>(hasBook ? 1 : 0));
         if (hasBook) {
-            writer.Write(book->second.order);
-            writer.Write(book->second.npredictors);
-            writer.Write(static_cast<uint32_t>(book->second.book.size()));
-            for (int16_t value : book->second.book) {
-                writer.Write(value);
-            }
+            Banjo::WriteBook(writer, book->second);
         }
 
         const std::vector<uint8_t> bytes = font.SampleBytes(wave->second);
@@ -747,19 +727,7 @@ void WriteSoundResource(const SoundfontData& font, const SoundfontSound& sound, 
 
 void WriteInstrument(LUS::BinaryWriter& writer, const SoundfontInstrument& inst,
                      const std::vector<std::string>& paths) {
-    writer.Write(inst.volume);
-    writer.Write(inst.pan);
-    writer.Write(inst.priority);
-    writer.Write(inst.flags);
-    writer.Write(inst.tremType);
-    writer.Write(inst.tremRate);
-    writer.Write(inst.tremDepth);
-    writer.Write(inst.tremDelay);
-    writer.Write(inst.vibType);
-    writer.Write(inst.vibRate);
-    writer.Write(inst.vibDepth);
-    writer.Write(inst.vibDelay);
-    writer.Write(inst.bendRange);
+    Banjo::WriteInstrumentModes(writer, inst);
     writer.Write(static_cast<uint32_t>(paths.size()));
     for (const std::string& p : paths) {
         writer.Write(p);

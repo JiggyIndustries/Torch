@@ -1,10 +1,10 @@
 #pragma once
 
-#include "DialogFactory.h"
+#include "BanjoDialogFactory.h"
 #include <factories/BaseFactory.h>
-#include "factories/bk64/BKHeaderExporter.h"
+#include "BanjoHeaderExporter.h"
 
-namespace BK64 {
+namespace Banjo {
 
 // One language's question: the text entries plus the three answer options.
 typedef struct QuizQuestionLang {
@@ -51,11 +51,11 @@ class QuizQuestionFactory : public BaseFactory {
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Code, QuizQuestionCodeExporter) REGISTER(Header, BKHeaderExporter)
+        return { REGISTER(Code, QuizQuestionCodeExporter) REGISTER(Header, BanjoHeaderExporter)
                      REGISTER(Binary, QuizQuestionBinaryExporter) REGISTER(Modding, QuizQuestionModdingExporter) };
     }
     bool SupportModdedAssets() override {
         return true;
     }
 };
-} // namespace BK64
+} // namespace Banjo

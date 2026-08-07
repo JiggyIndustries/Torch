@@ -1,7 +1,7 @@
-#include "QuizQuestionFactory.h"
+#include "BanjoQuizFactory.h"
 
-#include "BKDialogShared.h"
-#include "BKEmitText.h"
+#include "BanjoDialogShared.h"
+#include "BanjoText.h"
 
 #include "Companion.h"
 #include "spdlog/spdlog.h"
@@ -15,7 +15,7 @@
 #define QUIZ_QUESTION_HEADER_4 0x05
 #define QUIZ_QUESTION_HEADER_5 0x00
 
-namespace BK64 {
+namespace Banjo {
 
 namespace {
 
@@ -50,7 +50,9 @@ void EmitQuizLang(YAML::Emitter& out, const std::vector<DialogString>& text, con
     // Options expose their leading control pair as separate fields so a pack can
     // edit the text without touching them. PAL's options have no pair.
     out << YAML::BeginSeq;
-    for (const auto& [cmd, str] : options) {
+    for (const auto& option : options) {
+        const uint8_t cmd = option.cmd;
+        const auto& str = option.str;
         out << YAML::Flow;
         out << YAML::BeginSeq;
         out << YAML_HEX((uint32_t)cmd);
@@ -128,7 +130,7 @@ ExportResult QuizQuestionCodeExporter::Export(std::ostream& write, std::shared_p
     return offset;
 }
 
-ExportResult BK64::QuizQuestionBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::QuizQuestionBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                       std::string& entryName, YAML::Node& node,
                                                       std::string* replacement) {
     auto writer = LUS::BinaryWriter();
@@ -152,7 +154,7 @@ ExportResult BK64::QuizQuestionBinaryExporter::Export(std::ostream& write, std::
     return std::nullopt;
 }
 
-ExportResult BK64::QuizQuestionModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::QuizQuestionModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                        std::string& entryName, YAML::Node& node,
                                                        std::string* replacement) {
     const auto quizQuestion = std::static_pointer_cast<QuizQuestionData>(raw);
@@ -223,4 +225,4 @@ std::optional<std::shared_ptr<IParsedData>> QuizQuestionFactory::parse_modding(s
                                               std::move(extraLangs));
 }
 
-} // namespace BK64
+} // namespace Banjo

@@ -1,6 +1,6 @@
 #include "SpriteFactory.h"
 #include "BKByteUtils.h"
-#include "BKEmitText.h"
+#include "factories/banjo/BanjoText.h"
 #include "BKResource.h"
 #include "BKTexture.h"
 #include "Companion.h"

@@ -1,7 +1,7 @@
-#include "GruntyQuestionFactory.h"
+#include "BanjoGruntyFactory.h"
 
-#include "BKDialogShared.h"
-#include "BKEmitText.h"
+#include "BanjoDialogShared.h"
+#include "BanjoText.h"
 
 #include "Companion.h"
 #include "spdlog/spdlog.h"
@@ -15,7 +15,7 @@
 #define GRUNTY_QUESTION_HEADER_4 0x05
 #define GRUNTY_QUESTION_HEADER_5 0x00
 
-namespace BK64 {
+namespace Banjo {
 
 namespace {
 
@@ -33,7 +33,7 @@ GruntyQuestionLang ParseGruntyBlock(LUS::BinaryReader& reader, const std::string
         for (int i = 0; i < kQuestionOptionCount; i++) {
             // cmd + length + the two control bytes, then the string past them
             if (!HasBytes(reader, 4)) {
-                SPDLOG_WARN("[BK64] GruntyQuestion {}: option {} of {} runs past the end of the blob; dropping "
+                SPDLOG_WARN("[Banjo] GruntyQuestion {}: option {} of {} runs past the end of the blob; dropping "
                             "the rest.",
                             symbol, i + 1, kQuestionOptionCount);
                 break;
@@ -46,7 +46,7 @@ GruntyQuestionLang ParseGruntyBlock(LUS::BinaryReader& reader, const std::string
             optionString.unk1 = reader.ReadUByte();
 
             if (strLen < 2 || !HasBytes(reader, strLen - 2)) {
-                SPDLOG_WARN("[BK64] GruntyQuestion {}: option {} of {} claims {} bytes the blob doesn't hold; "
+                SPDLOG_WARN("[Banjo] GruntyQuestion {}: option {} of {} claims {} bytes the blob doesn't hold; "
                             "dropping the rest.",
                             symbol, i + 1, kQuestionOptionCount, strLen);
                 break;
@@ -160,7 +160,7 @@ ExportResult GruntyQuestionCodeExporter::Export(std::ostream& write, std::shared
     return offset;
 }
 
-ExportResult BK64::GruntyQuestionBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::GruntyQuestionBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                         std::string& entryName, YAML::Node& node,
                                                         std::string* replacement) {
     auto writer = LUS::BinaryWriter();
@@ -184,7 +184,7 @@ ExportResult BK64::GruntyQuestionBinaryExporter::Export(std::ostream& write, std
     return std::nullopt;
 }
 
-ExportResult BK64::GruntyQuestionModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::GruntyQuestionModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                          std::string& entryName, YAML::Node& node,
                                                          std::string* replacement) {
     const auto gruntyQuestion = std::static_pointer_cast<GruntyQuestionData>(raw);
@@ -256,4 +256,4 @@ std::optional<std::shared_ptr<IParsedData>> GruntyQuestionFactory::parse_modding
                                                 std::move(extraLangs));
 }
 
-} // namespace BK64
+} // namespace Banjo

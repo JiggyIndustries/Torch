@@ -1,7 +1,7 @@
 #pragma once
 
-#include "BKEmitText.h"
-#include "DialogFactory.h"
+#include "BanjoText.h"
+#include "BanjoDialogFactory.h"
 
 #include "spdlog/spdlog.h"
 #include <binarytools/BinaryReader.h>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace BK64 {
+namespace Banjo {
 
 // Both question types end their entry list with this many answer options.
 constexpr int kQuestionOptionCount = 3;
@@ -32,35 +32,48 @@ inline void WriteEscapedChars(std::ostream& write, const std::string& str) {
     }
 }
 
-// A counted run of entries as C source: the count, then `cmd, length, bytes...` per entry.
+// A counted run of entries as C source: the count, then `cmd, [param,] length,
+// bytes...` per entry.
 inline void WriteDialogStringArray(std::ostream& write, const std::vector<DialogString>& entries) {
     write << fourSpaceTab << entries.size() << ",\n";
-    for (const auto& [cmd, str] : entries) {
-        write << fourSpaceTab << "0x" << FORMAT_HEX((uint32_t)cmd, 2) << ", " << str.length();
-        WriteEscapedChars(write, str);
+    for (const auto& entry : entries) {
+        write << fourSpaceTab << "0x" << FORMAT_HEX((uint32_t)entry.cmd, 2) << ", ";
+        if (entry.hasParam) {
+            write << "0x" << FORMAT_HEX((uint32_t)entry.param, 2) << ", ";
+        }
+        write << entry.str.length();
+        WriteEscapedChars(write, entry.str);
         write << ",\n";
     }
 }
 
-// The same run in the binary resource: u32 count, then cmd + u32 length + raw bytes.
+// The same run in the binary resource: u32 count, then cmd + optional param byte +
+// u32 length + raw bytes. Only Tooie's parameterized commands emit the extra byte.
 inline void WriteDialogStrings(LUS::BinaryWriter& writer, const std::vector<DialogString>& entries) {
     writer.Write((uint32_t)entries.size());
     for (const auto& entry : entries) {
         writer.Write(entry.cmd);
+        if (entry.hasParam) {
+            writer.Write(entry.param);
+        }
         writer.Write((uint32_t)entry.str.length());
         // [port] Write(string) would prefix the length twice
         writer.Write((char*)entry.str.data(), entry.str.size());
     }
 }
 
-// The same run as a modding-yaml sequence of [cmd, "text"] pairs.
+// The same run as a modding-yaml sequence of [cmd, "text"] pairs, or
+// [cmd, param, "text"] where the command carries one.
 inline void EmitDialogStringSeq(YAML::Emitter& out, const std::vector<DialogString>& entries) {
     out << YAML::BeginSeq;
-    for (const auto& [cmd, str] : entries) {
+    for (const auto& entry : entries) {
         out << YAML::Flow;
         out << YAML::BeginSeq;
-        out << YAML_HEX((uint32_t)cmd);
-        EmitText(out, str);
+        out << YAML_HEX((uint32_t)entry.cmd);
+        if (entry.hasParam) {
+            out << YAML_HEX((uint32_t)entry.param);
+        }
+        EmitText(out, entry.str);
         out << YAML::EndSeq;
     }
     out << YAML::EndSeq;
@@ -72,21 +85,30 @@ inline bool HasBytes(LUS::BinaryReader& reader, size_t count) {
 }
 
 inline std::vector<DialogString> ReadDialogStrings(LUS::BinaryReader& reader, int count, const std::string& symbol,
-                                                   const char* kind) {
+                                                   const char* kind, const DialogParamCmds& paramCmds = {}) {
     std::vector<DialogString> entries;
     for (int i = 0; i < count; i++) {
         if (!HasBytes(reader, 2)) {
-            SPDLOG_WARN("[BK64] {} {}: entry {} of {} runs past the end of the blob; dropping the rest.", kind, symbol,
+            SPDLOG_WARN("[Banjo] {} {}: entry {} of {} runs past the end of the blob; dropping the rest.", kind, symbol,
                         i + 1, count);
             break;
         }
 
         DialogString entry;
         entry.cmd = reader.ReadUByte();
+        if (TakesParam(paramCmds, entry.cmd)) {
+            if (!HasBytes(reader, 2)) {
+                SPDLOG_WARN("[Banjo] {} {}: entry {} of {} ends inside its parameter; dropping the rest.", kind, symbol,
+                            i + 1, count);
+                break;
+            }
+            entry.hasParam = true;
+            entry.param = reader.ReadUByte();
+        }
         const auto strLen = reader.ReadUByte();
 
         if (!HasBytes(reader, strLen)) {
-            SPDLOG_WARN("[BK64] {} {}: entry {} of {} claims {} bytes the blob doesn't hold; dropping the rest.", kind,
+            SPDLOG_WARN("[Banjo] {} {}: entry {} of {} claims {} bytes the blob doesn't hold; dropping the rest.", kind,
                         symbol, i + 1, count, strLen);
             break;
         }
@@ -104,7 +126,13 @@ inline std::vector<DialogString> ReadModdingDialogSeq(const YAML::Node& seq) {
     for (YAML::const_iterator it = seq.begin(); it != seq.end(); ++it) {
         DialogString entry;
         entry.cmd = (*it)[0].as<uint32_t>();
-        entry.str = DecodeText((*it)[1].as<std::string>());
+        // [cmd, param, "text"] for a parameterized command, [cmd, "text"] otherwise.
+        const size_t textIndex = (*it).size() >= 3 ? 2 : 1;
+        if (textIndex == 2) {
+            entry.hasParam = true;
+            entry.param = static_cast<uint8_t>((*it)[1].as<uint32_t>());
+        }
+        entry.str = DecodeText((*it)[textIndex].as<std::string>());
         entry.str += '\0';
         entries.push_back(entry);
     }
@@ -160,4 +188,4 @@ inline std::optional<std::vector<uint16_t>> SeekQuestionBlock(LUS::BinaryReader&
     return std::nullopt;
 }
 
-} // namespace BK64
+} // namespace Banjo

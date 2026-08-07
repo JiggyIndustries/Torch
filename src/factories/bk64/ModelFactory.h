@@ -202,7 +202,7 @@ class ModelData : public IParsedData {
 
     // ── Display lists ─────────────────────────────────────────────────────────
     bool mHasDL = false;
-    uint32_t mDLCount = 0;             // total GFX command words over all sub-lists
+    uint32_t mDLCount = 0;             // total GFX commands over all sub-lists; two words each in mRawDLWords
     uint32_t mDLUnkInfo = 0;           // checksum, or whatever — from the GFX header
     uint32_t mGfxSubListCount = 0;     // how many _GFX_* sub-assets we made
     std::vector<uint32_t> mRawDLWords; // raw N64 DL words, as w0/w1 pairs

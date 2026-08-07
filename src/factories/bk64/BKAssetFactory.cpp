@@ -2,6 +2,7 @@
 #include "Companion.h"
 #include "ConfigFactory.h"
 #include "BKAssetTable.h"
+#include "factories/banjo/BanjoAssetTable.h"
 #include "spdlog/spdlog.h"
 #include "utils/Decompressor.h"
 #include "TinySHA1.hpp"
@@ -53,14 +54,7 @@ static const std::unordered_map<BKAssetType, std::string> sAssetSymbolPrefixes =
 
 ExportResult BKAssetHeaderExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                            std::string& entryName, YAML::Node& node, std::string* replacement) {
-    const auto symbol = GetSafeNode(node, "symbol", entryName);
-
-    if (Companion::Instance->IsOTRMode()) {
-        write << "static const ALIGN_ASSET(2) char " << symbol << "[] = \"__OTR__" << (*replacement) << "\";\n\n";
-        return std::nullopt;
-    }
-
-    write << "extern BKAssetTableEntry " << symbol << "[];\n";
+    Banjo::WriteAssetTableHeader(write, GetSafeNode(node, "symbol", entryName), "BKAssetTableEntry", replacement);
     return std::nullopt;
 }
 
@@ -102,38 +96,7 @@ ExportResult BKAssetBinaryExporter::Export(std::ostream& write, std::shared_ptr<
 
     WriteHeader(writer, Torch::ResourceType::Blob, 0);
 
-    // Pull the o2r path prefix off our own replacement path, e.g.
-    // "assets/aBKAssetTable" -> "assets/"
-    std::string prefix;
-    if (replacement) {
-        auto lastSlash = replacement->rfind('/');
-        if (lastSlash != std::string::npos) {
-            prefix = replacement->substr(0, lastSlash + 1);
-        }
-    }
-
-    // Manifest mapping each asset ID to its full o2r path.
-    // Format: u32 count, then per entry: u32 assetId, s32 pathLen, char
-    // path[pathLen]
-    std::vector<std::pair<uint32_t, std::string>> entries;
-    entries.reserve(assetTable->mSymbolMap.size() + assetTable->mEmptyIds.size());
-    size_t payloadSize = 4;
-    for (const auto& [id, symbol] : assetTable->mSymbolMap) {
-        std::string fullPath = prefix + symbol;
-        payloadSize += 4 + 4 + fullPath.size();
-        entries.emplace_back(id, std::move(fullPath));
-    }
-    for (const uint32_t id : assetTable->mEmptyIds) {
-        payloadSize += 4 + 4; // id + zero-length path
-        entries.emplace_back(id, std::string());
-    }
-    writer.Write(static_cast<uint32_t>(payloadSize));
-
-    writer.Write(static_cast<uint32_t>(entries.size()));
-    for (const auto& [id, fullPath] : entries) {
-        writer.Write(id);
-        writer.Write(fullPath);
-    }
+    Banjo::WriteAssetManifest(writer, assetTable->mSymbolMap, assetTable->mEmptyIds, replacement);
 
     writer.Finish(write);
     return OffsetEntry{ 0 };
@@ -373,13 +336,7 @@ std::optional<std::shared_ptr<IParsedData>> BKAssetFactory::parse(std::vector<ui
         }
     }
 
-    // Warm the decompressor cache up front, in parallel. The serial parse
-    // pass below then mostly hits already-decoded data.
-    struct DecompJob {
-        uint32_t offset;
-        uint32_t size;
-    };
-    std::vector<DecompJob> decompJobs;
+    std::vector<Banjo::DecompJob> decompJobs;
     for (uint32_t i = 0; i < assetCount - 1; i++) {
         auto& ai = assetTableInfo.at(i);
         if (ai.tFlag == 4 || ai.compressionFlag == 0)
@@ -391,27 +348,7 @@ std::optional<std::shared_ptr<IParsedData>> BKAssetFactory::parse(std::vector<ui
         }
     }
 
-    // Torch already runs us on a worker thread, so leave a core for the parent.
-    const unsigned int hwThreads = std::thread::hardware_concurrency();
-    const size_t numThreads = hwThreads > 1 ? hwThreads - 1 : 1u;
-    SPDLOG_INFO("Pre-decompressing {} assets using {} threads", decompJobs.size(), numThreads);
-    auto decompRange = [&](size_t start, size_t end) {
-        for (size_t j = start; j < end; j++) {
-            try {
-                Decompressor::Decode(buffer, decompJobs[j].offset, CompressionType::BKZIP, decompJobs[j].size);
-            } catch (...) {}
-        }
-    };
-    std::vector<std::thread> decompThreads;
-    size_t decompChunk = (decompJobs.size() + numThreads - 1) / numThreads;
-    for (size_t t = 0; t < numThreads; t++) {
-        size_t s = t * decompChunk, e = std::min(s + decompChunk, decompJobs.size());
-        if (s < e)
-            decompThreads.emplace_back(decompRange, s, e);
-    }
-    for (auto& t : decompThreads)
-        t.join();
-    SPDLOG_INFO("Pre-decompression complete");
+    Banjo::PrewarmDecompressor(buffer, decompJobs, CompressionType::BKZIP);
 
     const auto& rom = Companion::Instance->GetRomData();
     const bool romhackMode = IsRomhack(rom);

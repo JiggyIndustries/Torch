@@ -101,20 +101,37 @@
 #include "factories/fzerox/SoundFontFactory.h"
 #endif
 
+#if defined(BK64_SUPPORT) || defined(BT64_SUPPORT)
+// Formats Kazooie and Tooie carry unchanged between them.
+#include "factories/banjo/BanjoAnimFactory.h"
+#include "factories/banjo/BanjoDemoFactory.h"
+#include "factories/banjo/BanjoDialogFactory.h"
+#include "factories/banjo/BanjoGruntyFactory.h"
+#include "factories/banjo/BanjoQuizFactory.h"
+#endif
+
 #ifdef BK64_SUPPORT
-#include "factories/bk64/AnimFactory.h"
 #include "factories/bk64/BKAssetFactory.h"
 #include "factories/bk64/ConfigFactory.h"
-#include "factories/bk64/DemoInputFactory.h"
-#include "factories/bk64/DialogFactory.h"
 #include "factories/bk64/GeoLayoutFactory.h"
-#include "factories/bk64/GruntyQuestionFactory.h"
-#include "factories/bk64/QuizQuestionFactory.h"
 #include "factories/bk64/SpriteFactory.h"
 #include "factories/bk64/ModelFactory.h"
 #include "factories/bk64/MapFactory.h"
 #include "factories/bk64/MusicFactory.h"
 #include "factories/bk64/SoundfontFactory.h"
+#endif
+
+#ifdef BT64_SUPPORT
+#include "factories/bt64/BTAssetFactory.h"
+#include "factories/bt64/BTAudioFactory.h"
+#include "factories/bt64/BTModelFactory.h"
+#include "factories/bt64/BTQuizFactory.h"
+#include "factories/bt64/BTSetupFactory.h"
+#include "factories/bt64/BTSoundfontFactory.h"
+#include "factories/bt64/BTPaletteFactory.h"
+#include "factories/bt64/BTSpriteFactory.h"
+#include "factories/bt64/BTScriptFactory.h"
+#include "factories/bt64/BTTextureFactory.h"
 #endif
 
 #ifdef MARIO_ARTIST_SUPPORT
@@ -287,18 +304,36 @@ void Companion::Init(const ExportType type, std::atomic<size_t>& assetCount, boo
 #endif
 
 #ifdef BK64_SUPPORT
-    this->RegisterFactory("BK64:ANIM", std::make_shared<BK64::AnimFactory>());
+    this->RegisterFactory("BK64:ANIM", std::make_shared<Banjo::AnimFactory>());
     this->RegisterFactory("BK64:ASSET_TABLE", std::make_shared<BK64::BKAssetFactory>());
-    this->RegisterFactory("BK64:DEMO", std::make_shared<BK64::DemoInputFactory>());
-    this->RegisterFactory("BK64:DIALOG", std::make_shared<BK64::DialogFactory>());
+    this->RegisterFactory("BK64:DEMO", std::make_shared<Banjo::DemoInputFactory>());
+    this->RegisterFactory("BK64:DIALOG", std::make_shared<Banjo::DialogFactory>());
     this->RegisterFactory("BK64:GEO_LAYOUT", std::make_shared<BK64::GeoLayoutFactory>());
-    this->RegisterFactory("BK64:GRUNTYQ", std::make_shared<BK64::GruntyQuestionFactory>());
+    this->RegisterFactory("BK64:GRUNTYQ", std::make_shared<Banjo::GruntyQuestionFactory>());
     this->RegisterFactory("BK64:MAP", std::make_shared<BK64::MapFactory>());
-    this->RegisterFactory("BK64:QUIZQ", std::make_shared<BK64::QuizQuestionFactory>());
+    this->RegisterFactory("BK64:QUIZQ", std::make_shared<Banjo::QuizQuestionFactory>());
     this->RegisterFactory("BK64:MODEL", std::make_shared<BK64::ModelFactory>());
     this->RegisterFactory("BK64:MUSIC", std::make_shared<BK64::MusicFactory>());
     this->RegisterFactory("BK64:SOUNDFONT", std::make_shared<BK64::SoundfontFactory>());
     this->RegisterFactory("BK64:SPRITE", std::make_shared<BK64::SpriteFactory>());
+#endif
+
+#ifdef BT64_SUPPORT
+    this->RegisterFactory("BT64:ASSET_TABLE", std::make_shared<BT64::BTAssetFactory>());
+    // Tooie's animations and dialog are byte-for-byte the Kazooie formats, so they
+    // run on the shared factories rather than copies of them.
+    this->RegisterFactory("BT64:ANIM", std::make_shared<Banjo::AnimFactory>());
+    this->RegisterFactory("BT64:DEMO", std::make_shared<Banjo::DemoInputFactory>());
+    this->RegisterFactory("BT64:DIALOG", std::make_shared<Banjo::DialogFactory>(Banjo::DialogParamCmds{ 0x03 }));
+    this->RegisterFactory("BT64:QUIZQ", std::make_shared<BT64::BTQuizFactory>());
+    this->RegisterFactory("BT64:MODEL", std::make_shared<BT64::BTModelFactory>());
+    this->RegisterFactory("BT64:SPRITE", std::make_shared<BT64::BTSpriteFactory>());
+    this->RegisterFactory("BT64:PALETTE", std::make_shared<BT64::BTPaletteFactory>());
+    this->RegisterFactory("BT64:AUDIO", std::make_shared<BT64::BTAudioFactory>());
+    this->RegisterFactory("BT64:TEXTURE", std::make_shared<BT64::BTTextureFactory>());
+    this->RegisterFactory("BT64:SETUP", std::make_shared<BT64::BTSetupFactory>());
+    this->RegisterFactory("BT64:SCRIPT", std::make_shared<BT64::BTScriptFactory>());
+    this->RegisterFactory("BT64:SOUNDFONT", std::make_shared<BT64::BTSoundfontFactory>());
 #endif
 
 #ifdef MARIO_ARTIST_SUPPORT
@@ -2604,7 +2639,7 @@ std::optional<YAML::Node> Companion::AddSubFileAsset(YAML::Node asset, std::stri
     this->gCurrentFile = newFileName;
     this->gCurrentVram = { 0, addr };
     this->gCurrentCompressionType = newCompressionType;
-    if (newCompressionType == CompressionType::BKZIP) {
+    if (newCompressionType == CompressionType::BKZIP || newCompressionType == CompressionType::BTZIP) {
         this->gCurrentCompressedSize = compressedSize;
     }
 

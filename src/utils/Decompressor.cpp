@@ -15,6 +15,7 @@ extern "C" {
 }
 
 #include <bk_zip/bk_unzip.h>
+#include <bt_zip/bt_unzip.h>
 
 std::unordered_map<uint32_t, DataChunk*> gCachedChunks;
 std::mutex gDecompCacheMutex;
@@ -81,6 +82,25 @@ DataChunk* Decompressor::Decode(const std::vector<uint8_t>& buffer, const uint32
 
                 if (!decompressed) {
                     throw std::runtime_error("bk_unzip returned null");
+                }
+
+                {
+                    std::lock_guard<std::mutex> lock(gDecompCacheMutex);
+                    gCachedChunks[offset] = new DataChunk{ decompressed, size };
+                    return gCachedChunks[offset];
+                }
+            } catch (const std::exception& e) {
+                throw std::runtime_error(std::string(e.what()) + " (ROM offset 0x" + Torch::to_hex(offset, false) +
+                                         " compressed size 0x" + Torch::to_hex(in_size, false) + ")");
+            }
+        }
+        case CompressionType::BTZIP: {
+            uint32_t size = in_size;
+            try {
+                uint8_t* decompressed = BT64::bt_unzip(in_buf, &size);
+
+                if (!decompressed) {
+                    throw std::runtime_error("bt_unzip returned null");
                 }
 
                 {
@@ -233,7 +253,9 @@ DecompressedData Decompressor::AutoDecode(YAML::Node& node, std::vector<uint8_t>
 
             return { .root = decoded, .segment = { decoded->data + offset, size } };
         }
-        case CompressionType::BKZIP: {
+        case CompressionType::BKZIP:
+        case CompressionType::BTZIP: {
+            const char* label = type == CompressionType::BKZIP ? "BKZIP" : "BTZIP";
             const auto sizeEntry = Companion::Instance->GetCurrentCompressedSize();
 
             if (!sizeEntry.has_value()) {
@@ -244,19 +266,19 @@ DecompressedData Decompressor::AutoDecode(YAML::Node& node, std::vector<uint8_t>
             // Rom data can reference offsets past the decoded file; clamp instead of
             // letting decoded->size - offsetFromFile underflow into a giant bogus segment.
             if (offsetFromFile > decoded->size) {
-                SPDLOG_WARN("AutoDecode BKZIP: offset 0x{:X} lies past decoded size 0x{:X}; clamping to empty segment",
-                            offsetFromFile, decoded->size);
+                SPDLOG_WARN("AutoDecode {}: offset 0x{:X} lies past decoded size 0x{:X}; clamping to empty segment",
+                            label, offsetFromFile, decoded->size);
                 offsetFromFile = decoded->size;
             }
             auto size = node["size"] ? node["size"].as<size_t>() : manualSize.value_or(decoded->size - offsetFromFile);
             if (size > decoded->size - offsetFromFile) {
-                SPDLOG_WARN("AutoDecode BKZIP: requested size 0x{:X} exceeds available 0x{:X}; reducing", size,
+                SPDLOG_WARN("AutoDecode {}: requested size 0x{:X} exceeds available 0x{:X}; reducing", label, size,
                             decoded->size - offsetFromFile);
                 size = decoded->size - offsetFromFile;
             }
-            SPDLOG_INFO("AutoDecode BKZIP: offset=0x{:X} fileOffset=0x{:X} offsetFromFile=0x{:X} compSize=0x{:X} "
+            SPDLOG_INFO("AutoDecode {}: offset=0x{:X} fileOffset=0x{:X} offsetFromFile=0x{:X} compSize=0x{:X} "
                         "decodedSize=0x{:X} segSize=0x{:X}",
-                        offset, fileOffset, offsetFromFile, sizeEntry.value(), decoded->size, size);
+                        label, offset, fileOffset, offsetFromFile, sizeEntry.value(), decoded->size, size);
             return { .root = decoded, .segment = { decoded->data + offsetFromFile, size } };
         }
         case CompressionType::None: // The data does not have compression

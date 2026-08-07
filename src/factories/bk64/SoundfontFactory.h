@@ -1,6 +1,7 @@
 #pragma once
 
 #include "factories/BaseFactory.h"
+#include "factories/banjo/BanjoSoundfont.h"
 #include "types/RawBuffer.h"
 
 #include <cstdint>
@@ -10,35 +11,10 @@
 
 namespace BK64 {
 
-struct SoundfontBook {
-    int32_t order = 0;
-    int32_t npredictors = 0;
-    std::vector<int16_t> book;
-};
-
-struct SoundfontLoop {
-    uint32_t start = 0;
-    uint32_t end = 0;
-    uint32_t count = 0;
-    std::vector<int16_t> state;
-};
-
-struct SoundfontEnvelope {
-    int32_t attackTime = 0;
-    int32_t decayTime = 0;
-    int32_t releaseTime = 0;
-    uint8_t attackVolume = 0;
-    uint8_t decayVolume = 0;
-};
-
-struct SoundfontKeyMap {
-    uint8_t velocityMin = 0;
-    uint8_t velocityMax = 0;
-    uint8_t keyMin = 0;
-    uint8_t keyMax = 0;
-    uint8_t keyBase = 0;
-    int8_t detune = 0;
-};
+using SoundfontBook = Banjo::SoundfontBook;
+using SoundfontLoop = Banjo::SoundfontLoop;
+using SoundfontEnvelope = Banjo::SoundfontEnvelope;
+using SoundfontKeyMap = Banjo::SoundfontKeyMap;
 
 struct SoundfontWave {
     uint32_t base = 0;

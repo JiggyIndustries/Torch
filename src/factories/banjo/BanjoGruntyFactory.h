@@ -1,10 +1,10 @@
 #pragma once
 
-#include "DialogFactory.h"
+#include "BanjoDialogFactory.h"
 #include <factories/BaseFactory.h>
-#include "factories/bk64/BKHeaderExporter.h"
+#include "BanjoHeaderExporter.h"
 
-namespace BK64 {
+namespace Banjo {
 
 typedef struct OptionString {
     uint8_t cmd;
@@ -58,11 +58,11 @@ class GruntyQuestionFactory : public BaseFactory {
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Code, GruntyQuestionCodeExporter) REGISTER(Header, BKHeaderExporter)
+        return { REGISTER(Code, GruntyQuestionCodeExporter) REGISTER(Header, BanjoHeaderExporter)
                      REGISTER(Binary, GruntyQuestionBinaryExporter) REGISTER(Modding, GruntyQuestionModdingExporter) };
     }
     bool SupportModdedAssets() override {
         return true;
     }
 };
-} // namespace BK64
+} // namespace Banjo

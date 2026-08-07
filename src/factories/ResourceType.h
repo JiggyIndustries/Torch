@@ -95,6 +95,19 @@ enum class ResourceType {
     BKSoundBank = 0x424B5342,      // BKSB
     BKMusic = 0x424B4D55,          // BKMU
 
+    // BT64
+    BTQuizQuestion = 0x42545151, // BTQQ
+    BTModel = 0x42544D4F,        // BTMO
+    BTSprite = 0x42545350,       // BTSP
+    BTAudio = 0x42544155,        // BTAU
+    BTTexture = 0x42545458,      // BTTX
+    BTSetup = 0x42545345,        // BTSE
+    BTScript = 0x42545343,       // BTSC
+    BTSoundfont = 0x42545346,    // BTSF
+    BTSound = 0x4254534E,        // BTSN
+    BTSample = 0x4254534D,       // BTSM
+    BTPalette = 0x4254504C,      // BTPL
+
     // NAudio v0
     Bank = 0x42414E4B,         // BANK
     Sample = 0x41554643,       // AIFC

@@ -1,9 +1,9 @@
 #pragma once
 
 #include <factories/BaseFactory.h>
-#include "factories/bk64/BKHeaderExporter.h"
+#include "BanjoHeaderExporter.h"
 
-namespace BK64 {
+namespace Banjo {
 
 typedef union { // transform structure [xx xx] -> [DE FF FF FF FF FF FF FF]
     struct {
@@ -65,11 +65,11 @@ class AnimFactory : public BaseFactory {
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Code, AnimCodeExporter) REGISTER(Header, BKHeaderExporter)
+        return { REGISTER(Code, AnimCodeExporter) REGISTER(Header, BanjoHeaderExporter)
                      REGISTER(Binary, AnimBinaryExporter) REGISTER(Modding, AnimModdingExporter) };
     }
     bool SupportModdedAssets() override {
         return true;
     }
 };
-} // namespace BK64
+} // namespace Banjo

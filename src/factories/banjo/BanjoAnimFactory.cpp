@@ -1,15 +1,15 @@
-#include "AnimFactory.h"
+#include "BanjoAnimFactory.h"
 
-#include "BKByteUtils.h"
-#include "BKEmitText.h"
-#include "BKResource.h"
+#include "BanjoText.h"
 #include "Companion.h"
+#include "factories/bk64/BKByteUtils.h"
+#include "factories/bk64/BKResource.h"
 #include "spdlog/spdlog.h"
 #include "types/RawBuffer.h"
 #include "utils/Decompressor.h"
 #include "utils/TorchUtils.h"
 
-namespace BK64 {
+namespace Banjo {
 
 ExportResult AnimCodeExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw, std::string& entryName,
                                       YAML::Node& node, std::string* replacement) {
@@ -39,14 +39,14 @@ ExportResult AnimCodeExporter::Export(std::ostream& write, std::shared_ptr<IPars
     return offset;
 }
 
-ExportResult BK64::AnimBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::AnimBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                               std::string& entryName, YAML::Node& node, std::string* replacement) {
     const auto bytes = WriteAnimResource(*std::static_pointer_cast<AnimData>(raw));
     write.write((const char*)bytes.data(), bytes.size());
     return std::nullopt;
 }
 
-ExportResult BK64::AnimModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
+ExportResult Banjo::AnimModdingExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw,
                                                std::string& entryName, YAML::Node& node, std::string* replacement) {
     *replacement += ".yaml";
     const std::string yaml =
@@ -62,7 +62,7 @@ std::shared_ptr<AnimData> ReadAnimRom(const std::vector<uint8_t>& bytes, std::st
             throw std::runtime_error("the animation ends early");
         }
         at += 2;
-        return ReadU16BE(&bytes[at - 2]);
+        return BK64::ReadU16BE(&bytes[at - 2]);
     };
     try {
         const int16_t startFrame = (int16_t)next();
@@ -113,7 +113,7 @@ std::vector<uint8_t> WriteAnimRom(const AnimData& anim) {
 
 std::shared_ptr<AnimData> ReadAnimResource(const std::vector<uint8_t>& resource, std::string& error) {
     try {
-        ResourceReader reader(resource);
+        BK64::ResourceReader reader(resource);
         int16_t startFrame, endFrame;
         uint32_t fileCount;
         reader.Read(startFrame);
@@ -279,4 +279,4 @@ std::optional<std::shared_ptr<IParsedData>> AnimFactory::parse_modding(std::vect
     return anim;
 }
 
-} // namespace BK64
+} // namespace Banjo

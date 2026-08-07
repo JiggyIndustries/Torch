@@ -1,7 +1,7 @@
 #pragma once
 
 #include "factories/BaseFactory.h"
-#include "factories/bk64/BKHeaderExporter.h"
+#include "factories/banjo/BanjoHeaderExporter.h"
 #include "factories/bk64/BKImage.h"
 #include "utils/TextureUtils.h"
 #include <functional>
@@ -134,7 +134,7 @@ class SpriteFactory : public BaseFactory {
     std::optional<std::shared_ptr<IParsedData>> parse(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     std::optional<std::shared_ptr<IParsedData>> parse_modding(std::vector<uint8_t>& buffer, YAML::Node& data) override;
     inline std::unordered_map<ExportType, std::shared_ptr<BaseExporter>> GetExporters() override {
-        return { REGISTER(Header, BKHeaderExporter) REGISTER(Binary, SpriteBinaryExporter)
+        return { REGISTER(Header, Banjo::BanjoHeaderExporter) REGISTER(Binary, SpriteBinaryExporter)
                      REGISTER(Code, SpriteCodeExporter) REGISTER(Modding, SpriteModdingExporter) };
     }
 
