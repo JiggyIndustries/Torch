@@ -166,18 +166,8 @@ uint32_t MaxVertexReferenced(const std::vector<uint32_t>& words);
  * The handlers of 0x16 and 0x18 call `gfx_index[0]` and then each slot after it up to
  * the first zero. They read no slot past that zero.
  *
- * | opcode | body | what pins it |
- * |---|---|---|
- * | `0x11` | `u16 dlCommandOffset, u16 firstVertex, u16 vertexCount, u16 unk6` | offset is a sub-list start 5187/5187; ranges ascend in 307/307 models and no sub-list loads outside its own command's range |
- * | `0x16` | `u16 dlCommandOffset[8]` | slot 0 a sub-list start 683/683; slot 1 live on 3, each the next sub-list; slots 2+ zero on all 683 |
- * | `0x18` | `u16 dlCommandOffset[6], u16 lastLoadCount[6], u16 firstLoadCount[6], u16 firstVertex, u16 unk26` | offsets are sub-list starts 1977/1977 (slot 1 on 15, always the next); the counts equal the two G_VTX loads of that sub-list — every referenced sub-list has exactly two, contiguous, starting at `firstVertex` |
- *
- * `0x11`/`0x18`'s `firstVertex` values partition the vertex array: they strictly
- * ascend through every model, every pure-draw model starts at 0, and the loads of a
- * command's sub-list never leave its own range — the range is transform ownership,
- * not the load window, which is why the two disagree on the models that share
- * vertices across commands. `unk6` and `unk26` are 0/1 flag words (371 and 39 set)
- * whose meaning nothing establishes.
+ * The game's table also has handlers for 0x05, 0x06, 0x07, 0x0E, 0x12, 0x15 and 0x17,
+ * and empty ones for 0x04, 0x09, 0x0B, 0x13 and 0x14. No model uses any of them.
  */
 struct GeoCommand {
     uint32_t offset;    // relative to the start of the geo section

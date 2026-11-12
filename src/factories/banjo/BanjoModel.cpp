@@ -409,12 +409,22 @@ bool GeoCommandShape(const uint8_t* d, uint32_t size, uint32_t p, uint32_t opcod
             keepBody(8);
             cmd.fields = 16;
             return true;
-        case 0x16:
-            if (!room(16)) {
+        case 0x16: {
+            if (!room(2)) {
                 return false;
             }
-            for (int i = 0; i < 8; i++) {
-                cmd.dlCommandOffset[i] = BeU16(d, body + i * 2);
+            // Slot 0, then each slot after it up to the first zero: the handler's do-while.
+            uint32_t n = 0;
+            do {
+                cmd.gfxIndex.push_back(s16(body + n * 2));
+                n++;
+            } while (room(n * 2 + 2) && BeU16(d, body + n * 2) != 0);
+            // The fields are the list and the zero that ends it, when the file has one.
+            cmd.fields = 8 + n * 2 + (room(n * 2 + 2) ? 2 : 0);
+            const uint32_t slotsEnd = 8 + kListSlots * 2;
+            if (cmd.fields < slotsEnd) {
+                cmd.unreadSlots.emplace_back(cmd.fields, slotsEnd);
+                cmd.size = Align8(slotsEnd);
             }
             return true;
         }
