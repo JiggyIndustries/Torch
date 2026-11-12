@@ -235,6 +235,20 @@ std::optional<std::shared_ptr<IParsedData>> BTAssetFactory::parse(std::vector<ui
     }
     Banjo::PrewarmDecompressor(buffer, decompJobs, CompressionType::BTZIP);
 
+    std::vector<uint32_t> bankSizes(kTextureBankEnd - kTextureBankBase + 1, 0);
+    for (uint32_t i = kTextureBankBase; i <= kTextureBankEnd && i + 1 < assetCount; i++) {
+        const auto& ai = assetTableInfo[i];
+        if (ai.IsEmpty()) {
+            continue;
+        }
+        if (!ai.IsCompressed()) {
+            bankSizes[i - kTextureBankBase] = ai.size;
+        } else if (DataChunk* chunk =
+                       Decompressor::Decode(buffer, dataStartRomOffset + ai.offset, CompressionType::BTZIP, ai.size)) {
+            bankSizes[i - kTextureBankBase] = static_cast<uint32_t>(chunk->size);
+        }
+    }
+
     // A bank texture is only pixels. The models that use it carry the format and the
     // dimensions next to the bank index in their external texture entries, and they are
     // collected here so the bank ships as ordinary textures. The prewarm above has
@@ -248,10 +262,10 @@ std::optional<std::shared_ptr<IParsedData>> BTAssetFactory::parse(std::vector<ui
         if (ai.IsCompressed()) {
             if (DataChunk* chunk =
                     Decompressor::Decode(buffer, dataStartRomOffset + ai.offset, CompressionType::BTZIP, ai.size)) {
-                CollectBankTextures(chunk->data, chunk->size, bankTextures);
+                CollectBankTextures(chunk->data, chunk->size, bankSizes, bankTextures);
             }
         } else {
-            CollectBankTextures(buffer.data() + dataStartRomOffset + ai.offset, ai.size, bankTextures);
+            CollectBankTextures(buffer.data() + dataStartRomOffset + ai.offset, ai.size, bankSizes, bankTextures);
         }
     }
     SPDLOG_INFO("BT texture bank: {} of {} assets described by a referencing model", bankTextures.size(),
@@ -324,6 +338,10 @@ std::optional<std::shared_ptr<IParsedData>> BTAssetFactory::parse(std::vector<ui
                     btAssetNode["bank_type"] = static_cast<uint32_t>(it->second.type);
                     btAssetNode["bank_width"] = static_cast<uint32_t>(it->second.width);
                     btAssetNode["bank_height"] = static_cast<uint32_t>(it->second.height);
+                    if (it->second.frames.frameCount != 0) {
+                        btAssetNode["bank_frame_size"] = static_cast<uint32_t>(it->second.frames.frameSize);
+                        btAssetNode["bank_frame_count"] = static_cast<uint32_t>(it->second.frames.frameCount);
+                    }
                     // A CI bank asset starts with its palette, and an asset registered
                     // here addresses byte 0 of the payload, so this entry becomes the
                     // palette. The factory registers the image past it under the asset's

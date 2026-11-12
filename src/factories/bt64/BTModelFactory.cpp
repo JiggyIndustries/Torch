@@ -1,5 +1,6 @@
 #include "BTModelFactory.h"
 
+#include "BTTextureFactory.h"
 #include "Companion.h"
 #include "spdlog/spdlog.h"
 #include "utils/Decompressor.h"
@@ -69,61 +70,94 @@ class Claimed {
     std::vector<std::pair<uint32_t, uint32_t>> mRanges;
 };
 
+/** One inline texture at `base`: its palette, if any, then its image and any mip levels after it. */
+void EmitInlineTexture(const std::string& texSymbol, uint32_t base, uint32_t tlutBytes, const BTTexInfo& tex,
+                       const char* format, uint32_t height, uint32_t imageBytes) {
+    if (tlutBytes > 0) {
+        YAML::Node tlut;
+        tlut["type"] = "TEXTURE";
+        tlut["offset"] = base;
+        tlut["format"] = "TLUT";
+        tlut["ctype"] = "u16";
+        tlut["colors"] = static_cast<int>(tex.tlutColors);
+        tlut["symbol"] = texSymbol + "_TLUT";
+        Companion::Instance->AddAsset(tlut);
+    }
+
+    YAML::Node image;
+    image["type"] = "TEXTURE";
+    image["offset"] = base + tlutBytes;
+    image["format"] = format;
+    image["ctype"] = "u16";
+    image["width"] = static_cast<int>(tex.width);
+    image["height"] = static_cast<int>(height);
+    image["symbol"] = texSymbol;
+    if (tlutBytes > 0) {
+        image["tlut_symbol"] = texSymbol + "_TLUT";
+    }
+    if (imageBytes > Banjo::TextureByteSize(tex.type, tex.width, height) - tlutBytes) {
+        image["size"] = imageBytes;
+    }
+    Companion::Instance->AddAsset(image);
+}
+
 /**
  * Emits each texture inside a model as a resource, as `bk64` does.
  *
  * The model resource already carries the whole pixel block, so rendering does not use
  * these. They are what a modder replaces a single texture through.
  *
- * `texDataStart` is where the pixel block begins inside the decompressed model, which
- * is exactly what segment 2 was pointed at above; a texture's own `dataOffset` is
- * relative to that. CI formats put their palette first, so the TLUT is a resource of
- * its own and the image starts past it.
+ * `texDataStart` is where the pixel block begins in the decompressed model (segment 2),
+ * and a texture's `dataOffset` is relative to it. A CI texture's palette comes first and
+ * goes out as a `_TLUT` resource. A mipmapped texture's resource runs on through its
+ * levels, as in `bk64`. An animated texture is a run of whole textures, one per frame:
+ * frame 0 keeps the names and frame K adds `_frame_K`.
  */
 void EmitInlineTextures(const std::string& symbol, uint32_t texDataStart, uint32_t texDataBytes,
-                        const BTModelData& model) {
+                        const BTModelData& model, const std::unordered_map<uint32_t, BTAnimatedFrames>& animated) {
     for (size_t i = 0; i < model.mTexInfos.size(); i++) {
         const auto& tex = model.mTexInfos[i];
         const char* format = Banjo::TextureFormatName(tex.type);
-        if (format == nullptr || tex.dataSize == 0) {
+        const auto frames = animated.find(static_cast<uint32_t>(i));
+        const uint32_t frameHeight =
+            frames != animated.end() ? AnimatedFrameHeight(tex.type, tex.width, frames->second.frameSize) : 0;
+        if (format == nullptr || (tex.dataSize == 0 && frameHeight == 0)) {
             continue; // unrecognized, or a zero dimension
         }
         const uint32_t tlutBytes = tex.tlutColors * 2;
-        if (tex.dataOffset + tex.dataSize > texDataBytes) {
-            continue; // the block doesn't actually hold it
+        const uint32_t frameCount = frameHeight != 0 ? frames->second.frameCount : 1;
+        const uint32_t frameSize = frameHeight != 0 ? frames->second.frameSize : tex.dataSize;
+        const uint32_t height = frameHeight != 0 ? frameHeight : tex.height;
+
+        // An animated frame's size already holds its mip levels. A still texture's levels
+        // are half its image again, up to the next texture or the end of the block.
+        uint32_t imageBytes = frameSize - tlutBytes;
+        if (frameHeight == 0 && tex.hasExtraData) {
+            uint32_t dataEnd = texDataBytes;
+            for (const auto& other : model.mTexInfos) {
+                if (other.dataOffset > tex.dataOffset && other.dataOffset < dataEnd) {
+                    dataEnd = other.dataOffset;
+                }
+            }
+            const uint32_t imageStart = tex.dataOffset + tlutBytes;
+            const uint32_t room = dataEnd > imageStart ? dataEnd - imageStart : 0;
+            imageBytes = std::max(imageBytes, std::min(imageBytes + imageBytes / 2, room));
         }
 
-        const std::string texSymbol = symbol + "_tex_" + std::to_string(i);
-        const uint32_t base = texDataStart + tex.dataOffset;
-
-        if (tlutBytes > 0) {
-            YAML::Node tlut;
-            tlut["type"] = "TEXTURE";
-            tlut["offset"] = base;
-            tlut["format"] = "TLUT";
-            tlut["ctype"] = "u16";
-            tlut["colors"] = static_cast<int>(tex.tlutColors);
-            tlut["symbol"] = texSymbol + "_TLUT";
-            Companion::Instance->AddAsset(tlut);
+        for (uint32_t k = 0; k < frameCount; k++) {
+            if (tex.dataOffset + (k + 1) * frameSize > texDataBytes) {
+                break; // the block doesn't hold it
+            }
+            const std::string texSymbol =
+                symbol + "_tex_" + std::to_string(i) + (k != 0 ? "_frame_" + std::to_string(k) : "");
+            EmitInlineTexture(texSymbol, texDataStart + tex.dataOffset + k * frameSize, tlutBytes, tex, format, height,
+                              imageBytes);
         }
-
-        YAML::Node image;
-        image["type"] = "TEXTURE";
-        image["offset"] = base + tlutBytes;
-        image["format"] = format;
-        image["ctype"] = "u16";
-        image["width"] = static_cast<int>(tex.width);
-        image["height"] = static_cast<int>(tex.height);
-        image["symbol"] = texSymbol;
-        if (tlutBytes > 0) {
-            image["tlut_symbol"] = texSymbol + "_TLUT";
-        }
-        Companion::Instance->AddAsset(image);
     }
 }
 
-void ReadTextureSection(LUS::BinaryReader& reader, const std::string& symbol, uint32_t texOffset, uint32_t modelEnd,
-                        uint32_t fileOffset, BTModelData& model) {
+void ReadTextureSection(const uint8_t* data, LUS::BinaryReader& reader, const std::string& symbol, uint32_t texOffset,
+                        uint32_t modelEnd, uint32_t fileOffset, BTModelData& model) {
     reader.Seek(texOffset, LUS::SeekOffsetType::Start);
     model.mTexDataSize = reader.ReadUInt32();
     const uint16_t count = reader.ReadUInt16();
@@ -187,7 +221,11 @@ void ReadTextureSection(LUS::BinaryReader& reader, const std::string& symbol, ui
         for (uint32_t i = 0; i < take; i++) {
             model.mRawTexData[i] = reader.ReadUByte();
         }
-        EmitInlineTextures(symbol, metaEnd, take, model);
+        std::vector<uint32_t> starts;
+        for (const auto& tex : model.mTexInfos) {
+            starts.push_back(tex.dataOffset);
+        }
+        EmitInlineTextures(symbol, metaEnd, take, model, FindAnimatedTextures(data, modelEnd, starts));
     }
 }
 
@@ -1298,7 +1336,7 @@ std::optional<std::shared_ptr<IParsedData>> BTModelFactory::parse(std::vector<ui
     claimed.Add(0, Banjo::kTooieModelHeaderSize);
 
     if (s.textureSetup != 0 && s.textureSetup + kTexHeaderSize <= modelEnd) {
-        ReadTextureSection(reader, symbol, s.textureSetup, modelEnd, fileOffset, *model);
+        ReadTextureSection(segment.data, reader, symbol, s.textureSetup, modelEnd, fileOffset, *model);
         claimed.Add(s.textureSetup, reader.GetBaseAddress());
     }
 
