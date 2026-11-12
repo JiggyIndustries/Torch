@@ -521,11 +521,23 @@ void ReadAnimTextures(LUS::BinaryReader& reader, uint32_t offset, uint32_t secti
     }
 }
 
-// unk28: a flag and an entry count, then per entry a run of coordinate triples, a
-// trailing word, and groups of vertex indices. -1 closes a group and -2 closes the
-// entry; the section as a whole is padded to 8 bytes.
-void ReadUnk28(LUS::BinaryReader& reader, uint32_t offset, uint32_t sectionEnd, const std::string& symbol,
-               BTModelData& model) {
+std::vector<BTVtxNormal> ReadNormals(LUS::BinaryReader& reader, uint32_t count) {
+    std::vector<BTVtxNormal> normals(count);
+    for (auto& n : normals) {
+        n.x = reader.ReadInt8();
+        n.y = reader.ReadInt8();
+        n.z = reader.ReadInt8();
+        n.pad = reader.ReadUByte();
+    }
+    return normals;
+}
+
+// `DbAnim`: hasNormals and an entry count, then per entry a point count and a normal
+// count, the points' coordinate triples, the normals when the section has them, and
+// groups of vertex indices. -1 closes a group and -2 closes the entry; the section as a
+// whole is padded to 8 bytes.
+void ReadDbAnim(LUS::BinaryReader& reader, uint32_t offset, uint32_t sectionEnd, const std::string& symbol,
+                BTModelData& model) {
     reader.Seek(offset, LUS::SeekOffsetType::Start);
     model.mHasDbAnim = true;
     model.mDbAnim.hasNormals = reader.ReadInt16();
@@ -550,6 +562,11 @@ void ReadUnk28(LUS::BinaryReader& reader, uint32_t offset, uint32_t sectionEnd, 
         entry.points.reserve(points * 3);
         for (uint32_t k = 0; k < points * 3; k++) {
             entry.points.push_back(reader.ReadInt16());
+        }
+
+        if (model.mDbAnim.hasNormals != 0) {
+            entry.normals =
+                ReadNormals(reader, Fits(reader.GetBaseAddress(), sectionEnd, 4, Count(entry.normalCount)));
         }
 
         std::vector<int16_t> group;
@@ -722,6 +739,16 @@ uint32_t ReadVpl(const uint8_t* data, uint32_t p, uint32_t end, BTDbVpl& vpl) {
     return end;
 }
 
+void WriteNormals(LUS::BinaryWriter& writer, const std::vector<BTVtxNormal>& normals) {
+    writer.Write(static_cast<uint32_t>(normals.size()));
+    for (const auto& n : normals) {
+        writer.Write(n.x);
+        writer.Write(n.y);
+        writer.Write(n.z);
+        writer.Write(n.pad);
+    }
+}
+
 } // namespace
 
 ExportResult BTModelCodeExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw, std::string& entryName,
@@ -786,6 +813,8 @@ ExportResult BTModelBinaryExporter::Export(std::ostream& write, std::shared_ptr<
     writer.Write(model->mVtxHeader.globalNorm);
     writer.Write(model->mVtxHeader.count);
     writer.Write(model->mVtxHeader.dirty);
+
+    WriteNormals(writer, model->mVtxNormals);
 
     // Display list
     writer.Write(model->mDLCount);
@@ -1055,6 +1084,7 @@ ExportResult BTModelBinaryExporter::Export(std::ostream& write, std::shared_ptr<
         for (const int16_t v : e.points) {
             writer.Write(v);
         }
+        WriteNormals(writer, e.normals);
         writer.Write(static_cast<uint32_t>(e.indexGroups.size()));
         for (const auto& g : e.indexGroups) {
             writer.Write(static_cast<uint32_t>(g.size()));
@@ -1288,6 +1318,13 @@ std::optional<std::shared_ptr<IParsedData>> BTModelFactory::parse(std::vector<ui
                         model->mVtxCount, s.tooieVtxCount);
         }
         claimed.Add(s.vertexSetup, vtxStart);
+
+        // One normal per vertex where 0x38 points, right after the records (db/vtxnormal.c).
+        if (s.section38 != 0 && s.section38 + model->mVtxCount * 4u <= modelEnd) {
+            reader.Seek(s.section38, LUS::SeekOffsetType::Start);
+            model->mVtxNormals = ReadNormals(reader, model->mVtxCount);
+            claimed.Add(s.section38, reader.GetBaseAddress());
+        }
     }
 
     if (s.displayList != 0 && s.displayList + Banjo::kGfxHeaderSize <= modelEnd) {
@@ -1370,7 +1407,7 @@ std::optional<std::shared_ptr<IParsedData>> BTModelFactory::parse(std::vector<ui
         claimed.Add(s.effectsSetup, reader.GetBaseAddress());
     }
     if (s.unk28 != 0 && s.unk28 + 4 <= modelEnd) {
-        ReadUnk28(reader, s.unk28, Banjo::SectionEnd(s, s.unk28, modelEnd), symbol, *model);
+        ReadDbAnim(reader, s.unk28, Banjo::SectionEnd(s, s.unk28, modelEnd), symbol, *model);
         claimed.Add(s.unk28, reader.GetBaseAddress());
     }
     if (s.animatedTexture != 0 && s.animatedTexture + 8 <= modelEnd) {

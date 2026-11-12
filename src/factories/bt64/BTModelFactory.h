@@ -280,10 +280,10 @@ struct BTDbLightGroup {
     std::vector<int16_t> vertexIndices;
 };
 
-/** A group of vertices tagged for a vertex-animation effect. */
-struct BTEffect {
-    uint16_t dataInfo;
-    std::vector<uint16_t> vtxIndices;
+/** One vertex's normal, in the table header 0x38 points at right after the Vtx records. */
+struct BTVtxNormal {
+    int8_t x, y, z; // a unit vector scaled to 127
+    uint8_t pad;
 };
 
 /** One animated-texture slot. */
@@ -299,14 +299,14 @@ struct BTAnimTexture {
  *
  *   s16 unk0, s16 pointCount, s16 normalCount
  *   pointCount x { s16 x, s16 y, s16 z }
- *   s16 trailing
- *   index groups, each closed by -1, the whole run closed by -2
+ *   normalCount x { s8 nx, s8 ny, s8 nz, u8 pad }   only when `hasNormals`: one per index below
+ *   index groups, one per point, each closed by -1, the whole run closed by -2
  */
 struct BTDbAnimEntry {
     int16_t unk0; // the matrix db/anim.c asks animMtxList_get for
     int16_t normalCount;
     std::vector<int16_t> points; // pointCount triples, flattened
-    int16_t trailing;
+    std::vector<BTVtxNormal> normals;
     std::vector<std::vector<int16_t>> indexGroups;
 };
 
@@ -337,6 +337,7 @@ class BTModelData : public IParsedData {
     bool mHasVtx = false;
     BTVtxHeader mVtxHeader{};
     uint16_t mVtxCount = 0;
+    std::vector<BTVtxNormal> mVtxNormals;
 
     bool mHasDL = false;
     uint32_t mDLCount = 0;
