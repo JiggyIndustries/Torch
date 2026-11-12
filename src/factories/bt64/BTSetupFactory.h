@@ -73,22 +73,24 @@ struct BTSetupField {
  */
 struct BTNodeProp {
     int16_t position[3];
-    uint16_t radius;  // 9 bits
-    uint8_t category; // 6 bits — BK's `bit6`; 8 is the path-node category (2,558 of 2,888 link targets)
-    uint8_t bit0;     // 1 bit
-    uint16_t actorId; // BK's `unk8`; 840 distinct values, all under 0x800 bar a 0x8000 sentinel
-    uint8_t markerId; // BK's `unkA`
-    uint8_t unkB;     // padding in BK, used in Tooie
-    uint16_t yaw;     // 9 bits, degrees
-    uint32_t scale;   // 23 bits
-    uint16_t nodeId;     // +0x10 bits 31..21 — per-file node id; the game's finder compares `word >> 21`
-    uint16_t nextNodeId; // bits 20..10 — id of the next node in this file's chain; 0 = none
-    uint8_t unk10_9;     // 1 bit — read only for category-12 records (gspropsDll)
-    uint8_t unk10_8;     // 1 bit — no reader found in core1, core2 or any of the 851 overlays
-    uint8_t unk10_7;     // bits 7..0 — flags, each with its own reader: bit 7 swaps the trigger
-                         // walk's box test for an XZ diamond (core2 0x800CE0E4); bit 6 filters
-                         // warp records; bit 5 and bits 1..0 parameterise triggers (gspropsDll);
-                         // bits 4, 3..2, 1 are copied into runtime marker bytes at spawn
+    uint16_t radius;         // 9 bits
+    uint8_t category;        // 6 bits: BK's `bit6`; most chain links point at category 8
+    uint16_t propId;         // `PropID`, under 0x800
+    uint8_t unkA;            // BK's `unkA`; `core2/triggerprop.c` compares it with a trigger type, 0..6
+    uint8_t unkB;            // padding in BK; category 5: which condition the warp tests (`gcsectionskip_entrypoint_1`)
+    uint16_t flagOrRotation; // 9 bits, degrees; in categories 7, 9 and 12 a height / 5
+    uint32_t scale;          // 23 bits
+    uint16_t nodeId;         // +0x10 bits 31..21: per-file node id; the game's finder compares `word >> 21`
+    uint16_t nextNodeId;     // bits 20..10: id of the next node in this file's chain; 0 = none
+    uint8_t unk10_9;         // 1 bit. Category 7: collision tests on; category 12: propId is a case code
+    uint8_t unk10_8;         // 1 bit. The load sets it (`gspropsDll_entrypoint_3`); `gs/propmarker.c` tests it
+    uint8_t unk10_7;         // 1 bit. A trigger tests a diamond around it, not a square (`core2/triggerprop.c`)
+    uint8_t unk10_6;         // 1 bit. Category 7: the volume is cut out of its group, not added to it
+    uint8_t unk10_5;         // 1 bit. Categories 7, 9 and 12: the volume's radius is five times `radius`
+    uint8_t unk10_4;         // 1 bit. Category 6: the spawned actor's `unk74_6`
+    uint8_t unk10_3;         // bits 3..2. Category 6: the spawned actor's `unk7A_6`
+    uint8_t unk10_1;         // bits 1..0. Categories 9 and 12: the volume's kind; category 6: bit 1 is the
+                             // spawned actor's `unk70_0`
 };
 
 /**
