@@ -18,12 +18,12 @@ ExportResult AnimCodeExporter::Export(std::ostream& write, std::shared_ptr<IPars
     const auto symbol = GetSafeNode(node, "symbol", entryName);
 
     write << "AnimationFile " << symbol << "_File = { " << anim->mStartFrame << ", " << anim->mEndFrame << ", "
-          << anim->mFiles.size() << " };\n\n";
+          << anim->mElements.size() << " };\n\n";
 
     write << "AnimationFileElement " << symbol << "_Data[] = {\n";
-    for (const auto& file : anim->mFiles) {
+    for (const auto& file : anim->mElements) {
         write << fourSpaceTab << "{\n";
-        write << fourSpaceTab << fourSpaceTab << file.mBoneIndex << ", " << file.mTransformType << ", "
+        write << fourSpaceTab << fourSpaceTab << file.mBoneId << ", " << file.mTransformType << ", "
               << file.mData.size() << ",\n";
         for (const auto& fileData : file.mData) {
             write << fourSpaceTab << fourSpaceTab << "{ ";
@@ -67,10 +67,10 @@ std::shared_ptr<AnimData> ReadAnimRom(const std::vector<uint8_t>& bytes, std::st
     try {
         const int16_t startFrame = (int16_t)next();
         const int16_t endFrame = (int16_t)next();
-        const uint16_t fileCount = next();
+        const uint16_t elementCount = next();
         next();
         std::vector<AnimationFile> files;
-        for (uint16_t i = 0; i < fileCount; i++) {
+        for (uint16_t i = 0; i < elementCount; i++) {
             const uint16_t element = next();
             const uint16_t dataCount = next();
             std::vector<AnimationFileData> data(dataCount);
@@ -98,10 +98,10 @@ std::vector<uint8_t> WriteAnimRom(const AnimData& anim) {
     };
     put(anim.mStartFrame);
     put(anim.mEndFrame);
-    put((uint16_t)anim.mFiles.size());
+    put((uint16_t)anim.mElements.size());
     put(0);
-    for (const auto& file : anim.mFiles) {
-        put((uint16_t)(file.mBoneIndex << 4 | (file.mTransformType & 0xF)));
+    for (const auto& file : anim.mElements) {
+        put((uint16_t)(file.mBoneId << 4 | (file.mTransformType & 0xF)));
         put((uint16_t)file.mData.size());
         for (const auto& key : file.mData) {
             put((uint16_t)(key.unk0_15 << 15 | key.unk0_14 << 14 | key.unk0_13));
@@ -115,12 +115,12 @@ std::shared_ptr<AnimData> ReadAnimResource(const std::vector<uint8_t>& resource,
     try {
         BK64::ResourceReader reader(resource);
         int16_t startFrame, endFrame;
-        uint32_t fileCount;
+        uint32_t elementCount;
         reader.Read(startFrame);
         reader.Read(endFrame);
-        reader.Read(fileCount);
+        reader.Read(elementCount);
         std::vector<AnimationFile> files;
-        for (uint32_t i = 0; i < fileCount; i++) {
+        for (uint32_t i = 0; i < elementCount; i++) {
             int16_t bone, type;
             uint32_t dataCount;
             reader.Read(bone);
@@ -156,10 +156,10 @@ std::vector<uint8_t> WriteAnimResource(const AnimData& anim) {
 
     writer.Write(anim.mStartFrame);
     writer.Write(anim.mEndFrame);
-    writer.Write((uint32_t)anim.mFiles.size());
+    writer.Write((uint32_t)anim.mElements.size());
 
-    for (const auto& file : anim.mFiles) {
-        writer.Write(file.mBoneIndex);
+    for (const auto& file : anim.mElements) {
+        writer.Write(file.mBoneId);
         writer.Write(file.mTransformType);
         writer.Write((uint32_t)file.mData.size());
         for (const auto& fileData : file.mData) {
@@ -189,10 +189,10 @@ std::string AnimToYaml(const AnimData& anim, const std::string& symbol) {
     out << YAML::Value;
 
     out << YAML::BeginSeq;
-    for (const auto& file : anim.mFiles) {
+    for (const auto& file : anim.mElements) {
         out << YAML::BeginMap;
         out << YAML::Key << "BoneIndex";
-        out << YAML::Value << file.mBoneIndex;
+        out << YAML::Value << file.mBoneId;
         out << YAML::Key << "TransformType";
         out << YAML::Value << file.mTransformType;
         out << YAML::Key << "Data";

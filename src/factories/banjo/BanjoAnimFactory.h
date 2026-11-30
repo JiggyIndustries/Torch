@@ -17,12 +17,12 @@ typedef union { // transform structure [xx xx] -> [DE FF FF FF FF FF FF FF]
 
 class AnimationFile {
   public:
-    int16_t mBoneIndex;
+    int16_t mBoneId;
     int16_t mTransformType;
     std::vector<AnimationFileData> mData;
 
-    AnimationFile(int16_t boneIndex, int16_t transformType, std::vector<AnimationFileData> data)
-        : mBoneIndex(boneIndex), mTransformType(transformType), mData(std::move(data)) {
+    AnimationFile(int16_t boneId, int16_t transformType, std::vector<AnimationFileData> data)
+        : mBoneId(boneId), mTransformType(transformType), mData(std::move(data)) {
     }
 };
 
@@ -30,10 +30,10 @@ class AnimData : public IParsedData {
   public:
     int16_t mStartFrame;
     int16_t mEndFrame;
-    std::vector<AnimationFile> mFiles;
+    std::vector<AnimationFile> mElements;
 
-    AnimData(int16_t startFrame, int16_t endFrame, std::vector<AnimationFile> files)
-        : mStartFrame(startFrame), mEndFrame(endFrame), mFiles(std::move(files)) {
+    AnimData(int16_t startFrame, int16_t endFrame, std::vector<AnimationFile> elements)
+        : mStartFrame(startFrame), mEndFrame(endFrame), mElements(std::move(elements)) {
     }
 };
 
