@@ -6,9 +6,6 @@
 #include <fstream>
 #include <tuple>
 #include "n64/gbi-otr.h"
-#ifdef OOT_SUPPORT
-#include "oot/OoTDListHelpers.h"
-#endif
 
 #ifdef STANDALONE
 #include <gfxd.h>
@@ -107,11 +104,7 @@ ExportResult DListCodeExporter::Export(std::ostream& write, std::shared_ptr<IPar
             gfxd_puts(fourSpaceTab);
         }
 
-        // For mk64 only
-        if (opcode == GBI(G_QUAD) && Companion::Instance->GetGBIMinorVersion() == GBIMinorVersion::Mk64) {
-            GFXDOverride::Quadrangle(gfx);
-            // Prevents mix and matching of quadrangle commands. Forces 2TRI only.
-        } else if (opcode == GBI(G_TRI2)) {
+        if (opcode == GBI(G_TRI2)) {
             GFXDOverride::Triangle2(gfx);
         } else {
             gfxd_macro_dflt();
@@ -199,12 +192,6 @@ void DebugDisplayList(uint32_t w0, uint32_t w1) {
 #endif
 
 std::optional<std::tuple<std::string, YAML::Node>> SearchVtx(uint32_t ptr) {
-#ifdef OOT_SUPPORT
-    auto result = OoT::DListHelpers::SearchVtx(ptr);
-    if (result.has_value())
-        return result;
-#endif
-
     const auto* decs = Companion::Instance->GetNodesByTypeRef("VTX", Companion::Instance->GetConfig().includeAutogen);
     if (decs == nullptr) {
         return std::nullopt;
@@ -239,12 +226,6 @@ std::optional<std::tuple<std::string, YAML::Node>> SearchVtx(uint32_t ptr) {
 
 ExportResult DListBinaryExporter::Export(std::ostream& write, std::shared_ptr<IParsedData> raw, std::string& entryName,
                                          YAML::Node& node, std::string* replacement) {
-#ifdef OOT_SUPPORT
-    auto ootResult = OoT::DListHelpers::Export(write, raw, entryName, node, replacement);
-    if (ootResult.has_value())
-        return ootResult.value();
-#endif
-
     const auto gbi = Companion::Instance->GetGBIVersion();
     auto cmds = std::static_pointer_cast<DListData>(raw)->mGfxs;
     auto writer = LUS::BinaryWriter();
@@ -441,14 +422,8 @@ ExportResult DListBinaryExporter::Export(std::ostream& write, std::shared_ptr<IP
             auto ptr = w1;
             auto dec = Companion::Instance->GetSafeStringByAddr(ptr, "TEXTURE");
 
-            if (Companion::Instance->GetGBIMinorVersion() == GBIMinorVersion::PM64) {
-                // preserve original w0 bits (fmt/siz/width) exactly, the
-                // ROM already stores width-1.
-                uint32_t newW0 = (G_SETTIMG_OTR_HASH << 24) | (w0 & 0x00FFFFFF);
-                writer.Write(newW0);
-                writer.Write(ptr);
-            } else if ((Companion::Instance->GetGBIMinorVersion() == GBIMinorVersion::BK64) &&
-                       (SEGMENT_NUMBER(w1) == 0x04 || (SEGMENT_NUMBER(w1) >= 0x0B && SEGMENT_NUMBER(w1) <= 0x0F))) {
+            if ((Companion::Instance->GetGBIMinorVersion() == GBIMinorVersion::BK64) &&
+                (SEGMENT_NUMBER(w1) == 0x04 || (SEGMENT_NUMBER(w1) >= 0x0B && SEGMENT_NUMBER(w1) <= 0x0F))) {
                 // Segment 4 and 0x0B-0x0F are BK64's runtime animated-texture slots.
                 // Nothing static to resolve, so the segmented address just passes through.
                 w1 |= 1;
@@ -513,12 +488,6 @@ ExportResult DListBinaryExporter::Export(std::ostream& write, std::shared_ptr<IP
 }
 
 std::optional<std::shared_ptr<IParsedData>> DListFactory::parse(std::vector<uint8_t>& raw_buffer, YAML::Node& node) {
-#ifdef OOT_SUPPORT
-    auto ootResult = OoT::DListHelpers::Parse(raw_buffer, node);
-    if (ootResult.has_value())
-        return ootResult.value();
-#endif
-
     const auto gbi = Companion::Instance->GetGBIVersion();
 
     auto count = GetSafeNode<int32_t>(node, "count", -1);

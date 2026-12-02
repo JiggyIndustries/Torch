@@ -36,10 +36,6 @@ enum class GBIVersion {
 
 enum class GBIMinorVersion {
     None,
-    Mk64,
-    SM64,
-    PM64,
-    OoT,
     BK64
 };
 

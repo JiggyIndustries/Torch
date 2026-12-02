@@ -11,7 +11,6 @@ extern "C" {
 #include <libyay0/yay0.h>
 #include <libyay0/yay1.h>
 #include <libyaz0/yaz0.h>
-#include <libmio0/tkmk00.h>
 }
 
 #include <bk_zip/bk_unzip.h>
@@ -129,27 +128,6 @@ DataChunk* Decompressor::Decode(const std::vector<uint8_t>& buffer, const uint32
     }
 }
 
-DataChunk* Decompressor::DecodeTKMK00(const std::vector<uint8_t>& buffer, const uint32_t offset, const uint32_t size,
-                                      const uint32_t alpha) {
-    {
-        std::lock_guard<std::mutex> lock(gDecompCacheMutex);
-        if (Torch::contains(gCachedChunks, offset)) {
-            return gCachedChunks[offset];
-        }
-    }
-
-    const uint8_t* in_buf = buffer.data() + offset;
-
-    auto decompressed = std::make_unique<uint8_t[]>(size);
-    const auto rgba = static_cast<uint8_t*>(malloc(size * sizeof(uint8_t)));
-    tkmk00_decode(in_buf, decompressed.get(), rgba, alpha);
-    {
-        std::lock_guard<std::mutex> lock(gDecompCacheMutex);
-        gCachedChunks[offset] = new DataChunk{ rgba, size };
-        return gCachedChunks[offset];
-    }
-}
-
 DecompressedData Decompressor::AutoDecode(YAML::Node& node, std::vector<uint8_t>& buffer,
                                           std::optional<size_t> manualSize) {
     auto offset = GetSafeNode<uint32_t>(node, "offset");
@@ -186,37 +164,6 @@ DecompressedData Decompressor::AutoDecode(YAML::Node& node, std::vector<uint8_t>
         return { .root = decoded, .segment = { decoded->data, size } };
     }
 
-    // Check if an asset in a yaml file is tkmk00 compressed and extract (mk64).
-    if (node["tkmk00"]) {
-        const auto alpha = GetSafeNode<uint32_t>(node, "alpha");
-        const auto width = GetSafeNode<uint32_t>(node, "width");
-        const auto height = GetSafeNode<uint32_t>(node, "height");
-        const auto textureSize = width * height * 2;
-
-        auto fileOffset = TranslateAddr(offset, true);
-        offset = ASSET_PTR(offset);
-
-        auto assetPtr = fileOffset + offset;
-        auto decoded = DecodeTKMK00(buffer, assetPtr, textureSize, alpha);
-        size_t decodedSize = decoded->size;
-        size_t size;
-
-        if (node["size"]) {
-            size = node["size"].as<size_t>();
-        } else if (manualSize.has_value()) {
-            size = manualSize.value();
-        } else {
-            size = decodedSize;
-        }
-
-        if (size > decodedSize) {
-            SPDLOG_WARN("Requested size 0x{:X} exceeds decoded TKMK00 asset size 0x{:X} at offset 0x{:X}. Reducing to "
-                        "available size.",
-                        size, decodedSize, assetPtr);
-            size = decodedSize;
-        }
-        return { .root = decoded, .segment = { decoded->data, size } };
-    }
     if (node["bkzip"]) {
         const auto compressedSize = GetSafeNode<uint32_t>(node, "compressed_size");
         auto decoded = Decode(buffer, fileOffset + offsetFromFile, CompressionType::BKZIP, compressedSize);

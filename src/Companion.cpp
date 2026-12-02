@@ -32,75 +32,6 @@
 #include "factories/ViewportFactory.h"
 #include "factories/CompressedTextureFactory.h"
 
-#ifdef SM64_SUPPORT
-#include "factories/sm64/AnimationFactory.h"
-#include "factories/sm64/TextPreview.h"
-#include "factories/sm64/BehaviorScriptFactory.h"
-#include "factories/sm64/CollisionFactory.h"
-#include "factories/sm64/DialogFactory.h"
-#include "factories/sm64/DictionaryFactory.h"
-#include "factories/sm64/TextFactory.h"
-#include "factories/sm64/GeoLayoutFactory.h"
-#include "factories/sm64/LevelScriptFactory.h"
-#include "factories/sm64/MacroFactory.h"
-#include "factories/sm64/MovtexFactory.h"
-#include "factories/sm64/MovtexQuadFactory.h"
-#include "factories/sm64/PaintingFactory.h"
-#include "factories/sm64/PaintingMapFactory.h"
-#include "factories/sm64/TrajectoryFactory.h"
-#include "factories/sm64/WaterDropletFactory.h"
-#endif
-
-#ifdef MK64_SUPPORT
-#include "factories/mk64/CourseVtx.h"
-#include "factories/mk64/Paths.h"
-#include "factories/mk64/TrackSections.h"
-#include "factories/mk64/SpawnData.h"
-#include "factories/mk64/UnkSpawnData.h"
-#include "factories/mk64/DrivingBehaviour.h"
-#include "factories/mk64/ItemCurve.h"
-#include "factories/mk64/CourseMetadata.h"
-#include "factories/mk64/PackedDisplayListFactory.h"
-#endif
-
-#ifdef SF64_SUPPORT
-#include "factories/sf64/ColPolyFactory.h"
-#include "factories/sf64/MessageFactory.h"
-#include "factories/sf64/MessageLookupFactory.h"
-#include "factories/sf64/SkeletonFactory.h"
-#include "factories/sf64/SF64Preview.h"
-#include "factories/sf64/AnimFactory.h"
-#include "factories/sf64/ScriptFactory.h"
-#include "factories/sf64/HitboxFactory.h"
-#include "factories/sf64/EnvironmentFactory.h"
-#include "factories/sf64/ObjInitFactory.h"
-#include "factories/sf64/TriangleFactory.h"
-#endif
-
-#ifdef PM64_SUPPORT
-#include "factories/pm64/SpriteFactory.h"
-#include "factories/pm64/ShapeFactory.h"
-#include "factories/pm64/BackgroundFactory.h"
-#include "factories/pm64/AudioPreview.h"
-#include "factories/pm64/ImagePreview.h"
-#include "factories/pm64/CollisionFactory.h"
-#include "factories/pm64/MapTextureFactory.h"
-#include "factories/pm64/AudioFactory.h"
-#include "factories/pm64/StoryImageFactory.h"
-#include "factories/pm64/ImgFXAnimFactory.h"
-#include "factories/pm64/TitleDataFactory.h"
-#include "factories/pm64/CharsetFactory.h"
-#endif
-
-#ifdef FZERO_SUPPORT
-#include "factories/fzerox/EADAnimationFactory.h"
-#include "factories/fzerox/CourseFactory.h"
-#include "factories/fzerox/GhostRecordFactory.h"
-#include "factories/fzerox/EADLimbFactory.h"
-#include "factories/fzerox/SequenceFactory.h"
-#include "factories/fzerox/SoundFontFactory.h"
-#endif
-
 #if defined(BK64_SUPPORT) || defined(BT64_SUPPORT)
 // Formats Kazooie and Tooie carry unchanged between them.
 #include "factories/banjo/BanjoAnimFactory.h"
@@ -132,49 +63,6 @@
 #include "factories/bt64/BTSpriteFactory.h"
 #include "factories/bt64/BTScriptFactory.h"
 #include "factories/bt64/BTTextureFactory.h"
-#endif
-
-#ifdef MARIO_ARTIST_SUPPORT
-#include "factories/mario_artist/MA2D1Factory.h"
-#endif
-
-#ifdef OOT_SUPPORT
-#include "factories/oot/OoTArrayFactory.h"
-#include "factories/oot/OoTSkeletonFactory.h"
-#include "factories/oot/OoTLimbFactory.h"
-#include "factories/oot/OoTMtxFactory.h"
-#include "factories/oot/OoTAnimationFactory.h"
-#include "factories/oot/OoTCurveAnimationFactory.h"
-#include "factories/oot/OoTPlayerAnimationFactory.h"
-#include "factories/oot/OoTCollisionFactory.h"
-#include "factories/oot/OoTTextFactory.h"
-#include "factories/oot/OoTSceneFactory.h"
-#include "factories/oot/OoTPathFactory.h"
-#include "factories/oot/OoTCutsceneFactory.h"
-#include "factories/oot/OoTAudioFactory.h"
-#endif
-
-#ifdef NAUDIO_SUPPORT
-#include "factories/naudio/v0/AudioHeaderFactory.h"
-#include "factories/naudio/v0/BankFactory.h"
-#include "factories/naudio/v0/SampleFactory.h"
-#include "factories/naudio/v0/SequenceFactory.h"
-#ifdef BUILD_UI
-#include "factories/naudio/v0/SequencePlayerV0.h"
-#include "factories/naudio/v1/SequencePlayerV1.h"
-#include "ui/audio/SequenceDriver.h"
-#endif
-
-#include "factories/naudio/v1/AudioContext.h"
-#include "factories/naudio/v1/SoundFontFactory.h"
-#include "factories/naudio/v1/AudioTableFactory.h"
-#include "factories/naudio/v1/InstrumentFactory.h"
-#include "factories/naudio/v1/SampleFactory.h"
-#include "factories/naudio/v1/DrumFactory.h"
-#include "factories/naudio/v1/EnvelopeFactory.h"
-#include "factories/naudio/v1/LoopFactory.h"
-#include "factories/naudio/v1/BookFactory.h"
-#include "factories/naudio/v1/SequenceFactory.h"
 #endif
 
 #include "preprocess/CompTool.h"
@@ -236,73 +124,6 @@ void Companion::Init(const ExportType type, std::atomic<size_t>& assetCount, boo
     this->RegisterFactory("VP", std::make_shared<ViewportFactory>());
     this->RegisterFactory("COMPRESSED_TEXTURE", std::make_shared<CompressedTextureFactory>());
 
-#ifdef SM64_SUPPORT
-    this->RegisterFactory("SM64:DIALOG", std::make_shared<SM64::DialogFactory>());
-    this->RegisterFactory("SM64:TEXT", std::make_shared<SM64::TextFactory>());
-    this->RegisterFactory("SM64:DICTIONARY", std::make_shared<SM64::DictionaryFactory>());
-    this->RegisterFactory("SM64:ANIM", std::make_shared<SM64::AnimationFactory>());
-    this->RegisterFactory("SM64:BEHAVIOR_SCRIPT", std::make_shared<SM64::BehaviorScriptFactory>());
-    this->RegisterFactory("SM64:COLLISION", std::make_shared<SM64::CollisionFactory>());
-    this->RegisterFactory("SM64:GEO_LAYOUT", std::make_shared<SM64::GeoLayoutFactory>());
-    this->RegisterFactory("SM64:LEVEL_SCRIPT", std::make_shared<SM64::LevelScriptFactory>());
-    this->RegisterFactory("SM64:MACRO", std::make_shared<SM64::MacroFactory>());
-    this->RegisterFactory("SM64:MOVTEX_QUAD", std::make_shared<SM64::MovtexQuadFactory>());
-    this->RegisterFactory("SM64:MOVTEX", std::make_shared<SM64::MovtexFactory>());
-    this->RegisterFactory("SM64:PAINTING", std::make_shared<SM64::PaintingFactory>());
-    this->RegisterFactory("SM64:PAINTING_MAP", std::make_shared<SM64::PaintingMapFactory>());
-    this->RegisterFactory("SM64:TRAJECTORY", std::make_shared<SM64::TrajectoryFactory>());
-    this->RegisterFactory("SM64:WATER_DROPLET", std::make_shared<SM64::WaterDropletFactory>());
-#endif
-
-#ifdef MK64_SUPPORT
-    this->RegisterFactory("MK64:COURSE_VTX", std::make_shared<MK64::CourseVtxFactory>());
-    this->RegisterFactory("MK64:TRACK_PATH", std::make_shared<MK64::PathsFactory>());
-    this->RegisterFactory("MK64:TRACK_SECTIONS", std::make_shared<MK64::TrackSectionsFactory>());
-    this->RegisterFactory("MK64:SPAWN_DATA", std::make_shared<MK64::SpawnDataFactory>());
-    this->RegisterFactory("MK64:UNK_SPAWN_DATA", std::make_shared<MK64::UnkSpawnDataFactory>());
-    this->RegisterFactory("MK64:DRIVING_BEHAVIOUR", std::make_shared<MK64::DrivingBehaviourFactory>());
-    this->RegisterFactory("MK64:ITEM_CURVE", std::make_shared<MK64::ItemCurveFactory>()); // Item curve for decomp only
-    this->RegisterFactory("MK64:METADATA", std::make_shared<MK64::CourseMetadataFactory>());
-    this->RegisterFactory("MK64:PACKED_GFX", std::make_shared<MK64::PackedDListFactory>());
-#endif
-
-#ifdef PM64_SUPPORT
-    this->RegisterFactory("PM64:SPRITE", std::make_shared<PM64SpriteFactory>());
-    this->RegisterFactory("PM64:SHAPE", std::make_shared<PM64ShapeFactory>());
-    this->RegisterFactory("PM64:BACKGROUND", std::make_shared<PM64BackgroundFactory>());
-    this->RegisterFactory("PM64:BGM", std::make_shared<PM64BgmFactory>());
-    this->RegisterFactory("PM64:BK_SAMPLE", std::make_shared<PM64BkSampleFactory>());
-    this->RegisterFactory("PM64:COLLISION", std::make_shared<PM64CollisionFactory>());
-    this->RegisterFactory("PM64:MAP_TEXTURE", std::make_shared<PM64MapTextureFactory>());
-    this->RegisterFactory("PM64:AUDIO", std::make_shared<PM64AudioFactory>());
-    this->RegisterFactory("PM64:STORY_IMAGE", std::make_shared<PM64StoryImageFactory>());
-    this->RegisterFactory("PM64:IMGFX_ANIM", std::make_shared<PM64ImgFXAnimFactory>());
-    this->RegisterFactory("PM64:TITLE_DATA", std::make_shared<PM64TitleDataFactory>());
-    this->RegisterFactory("PM64:CHARSET", std::make_shared<PM64CharsetFactory>());
-#endif
-
-#ifdef SF64_SUPPORT
-    this->RegisterFactory("SF64:ANIM", std::make_shared<SF64::AnimFactory>());
-    this->RegisterFactory("SF64:SKELETON", std::make_shared<SF64::SkeletonFactory>());
-    this->RegisterFactory("SF64:MESSAGE", std::make_shared<SF64::MessageFactory>());
-    this->RegisterFactory("SF64:MSG_TABLE", std::make_shared<SF64::MessageLookupFactory>());
-    this->RegisterFactory("SF64:SCRIPT", std::make_shared<SF64::ScriptFactory>());
-    this->RegisterFactory("SF64:HITBOX", std::make_shared<SF64::HitboxFactory>());
-    this->RegisterFactory("SF64:ENVIRONMENT", std::make_shared<SF64::EnvironmentFactory>());
-    this->RegisterFactory("SF64:OBJECT_INIT", std::make_shared<SF64::ObjInitFactory>());
-    this->RegisterFactory("SF64:COLPOLY", std::make_shared<SF64::ColPolyFactory>());
-    this->RegisterFactory("SF64:TRIANGLE", std::make_shared<SF64::TriangleFactory>());
-#endif
-
-#ifdef FZERO_SUPPORT
-    this->RegisterFactory("FZX:ANIM", std::make_shared<FZX::EADAnimationFactory>());
-    this->RegisterFactory("FZX:COURSE", std::make_shared<FZX::CourseFactory>());
-    this->RegisterFactory("FZX:GHOST", std::make_shared<FZX::GhostRecordFactory>());
-    this->RegisterFactory("FZX:LIMB", std::make_shared<FZX::EADLimbFactory>());
-    this->RegisterFactory("FZX:SEQUENCE", std::make_shared<FZX::SequenceFactory>());
-    this->RegisterFactory("FZX:SOUNDFONT", std::make_shared<FZX::SoundFontFactory>());
-#endif
-
 #ifdef BK64_SUPPORT
     this->RegisterFactory("BK64:ANIM", std::make_shared<Banjo::AnimFactory>());
     this->RegisterFactory("BK64:ASSET_TABLE", std::make_shared<BK64::BKAssetFactory>());
@@ -336,103 +157,12 @@ void Companion::Init(const ExportType type, std::atomic<size_t>& assetCount, boo
     this->RegisterFactory("BT64:SOUNDFONT", std::make_shared<BT64::BTSoundfontFactory>());
 #endif
 
-#ifdef MARIO_ARTIST_SUPPORT
-    this->RegisterFactory("MA:MA2D1", std::make_shared<MA::MA2D1Factory>());
-#endif
-
-#ifdef NAUDIO_SUPPORT
-    this->RegisterFactory("NAUDIO:V0:AUDIO_HEADER", std::make_shared<AudioHeaderFactory>());
-    this->RegisterFactory("NAUDIO:V0:SEQUENCE", std::make_shared<SequenceFactory>());
-    this->RegisterFactory("NAUDIO:V0:SAMPLE", std::make_shared<SampleFactory>());
-    this->RegisterFactory("NAUDIO:V0:BANK", std::make_shared<BankFactory>());
-
-    this->RegisterFactory("NAUDIO:V1:AUDIO_SETUP", std::make_shared<AudioContextFactory>());
-    this->RegisterFactory("NAUDIO:V1:AUDIO_TABLE", std::make_shared<AudioTableFactory>());
-    this->RegisterFactory("NAUDIO:V1:SOUND_FONT", std::make_shared<SoundFontFactory>());
-    this->RegisterFactory("NAUDIO:V1:INSTRUMENT", std::make_shared<InstrumentFactory>());
-    this->RegisterFactory("NAUDIO:V1:DRUM", std::make_shared<DrumFactory>());
-    this->RegisterFactory("NAUDIO:V1:SAMPLE", std::make_shared<NSampleFactory>());
-    this->RegisterFactory("NAUDIO:V1:ENVELOPE", std::make_shared<EnvelopeFactory>());
-    this->RegisterFactory("NAUDIO:V1:ADPCM_LOOP", std::make_shared<ADPCMLoopFactory>());
-    this->RegisterFactory("NAUDIO:V1:ADPCM_BOOK", std::make_shared<ADPCMBookFactory>());
-    this->RegisterFactory("NAUDIO:V1:SEQUENCE", std::make_shared<NSequenceFactory>());
-#endif
-#ifdef OOT_SUPPORT
-    this->RegisterFactory("OOT:ARRAY", std::make_shared<OoT::OoTArrayFactory>());
-    this->RegisterFactory("OOT:MTX", std::make_shared<OoT::OoTMtxFactory>());
-    this->RegisterFactory("OOT:SKELETON", std::make_shared<OoT::OoTSkeletonFactory>());
-    this->RegisterFactory("OOT:LIMB", std::make_shared<OoT::OoTLimbFactory>());
-    this->RegisterFactory("OOT:ANIMATION", std::make_shared<OoT::OoTAnimationFactory>());
-    this->RegisterFactory("OOT:CURVE_ANIMATION", std::make_shared<OoT::OoTCurveAnimationFactory>());
-    this->RegisterFactory("OOT:PLAYER_ANIMATION", std::make_shared<OoT::OoTPlayerAnimationHeaderFactory>());
-    this->RegisterFactory("OOT:PLAYER_ANIMATION_DATA", std::make_shared<OoT::OoTPlayerAnimationDataFactory>());
-    this->RegisterFactory("OOT:COLLISION", std::make_shared<OoT::OoTCollisionFactory>());
-    this->RegisterFactory("OOT:TEXT", std::make_shared<OoT::OoTTextFactory>());
-    this->RegisterFactory("OOT:SCENE", std::make_shared<OoT::OoTSceneFactory>());
-    this->RegisterFactory("OOT:ROOM", std::make_shared<OoT::OoTSceneFactory>());
-    this->RegisterFactory("OOT:CUTSCENE", std::make_shared<OoT::OoTCutsceneFactory>());
-    this->RegisterFactory("OOT:PATH", std::make_shared<OoT::OoTPathFactory>());
-    this->RegisterFactory("OOT:AUDIO", std::make_shared<OoT::OoTAudioFactory>());
-#endif
-
 #ifdef BUILD_UI
     // Custom preview renderers; other types fall back to BaseFactoryUI.
     this->RegisterUIFactory("TEXTURE", std::make_shared<TextureFactoryUI>());
     this->RegisterUIFactory("VTX", std::make_shared<VtxFactoryUI>());
     this->RegisterUIFactory("GFX", std::make_shared<DListFactoryUI>());
     this->RegisterUIFactory("LIGHTS", std::make_shared<LightsFactoryUI>());
-#ifdef SM64_SUPPORT
-    this->RegisterUIFactory("SM64:GEO_LAYOUT", std::make_shared<SM64::GeoLayoutFactoryUI>());
-    this->RegisterUIFactory("SM64:COLLISION", std::make_shared<SM64::CollisionFactoryUI>());
-    this->RegisterUIFactory("SM64:TRAJECTORY", std::make_shared<SM64::TrajectoryFactoryUI>());
-    this->RegisterUIFactory("SM64:ANIM", std::make_shared<SM64::AnimationFactoryUI>());
-    this->RegisterUIFactory("SM64:DIALOG", std::make_shared<SM64::DialogFactoryUI>());
-    this->RegisterUIFactory("SM64:TEXT", std::make_shared<SM64::TextFactoryUI>());
-    this->RegisterUIFactory("SM64:DICTIONARY", std::make_shared<SM64::DictionaryFactoryUI>());
-    this->RegisterUIFactory("SM64:BEHAVIOR_SCRIPT", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:LEVEL_SCRIPT", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:MACRO", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:MOVTEX", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:MOVTEX_QUAD", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:PAINTING", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:PAINTING_MAP", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SM64:WATER_DROPLET", std::make_shared<BaseFactoryUI>());
-#endif
-#ifdef PM64_SUPPORT
-    this->RegisterUIFactory("PM64:SHAPE", std::make_shared<PM64ShapeFactoryUI>());
-    this->RegisterUIFactory("PM64:COLLISION", std::make_shared<PM64CollisionFactoryUI>());
-    this->RegisterUIFactory("PM64:BK_SAMPLE", std::make_shared<PM64BkSampleFactoryUI>());
-    this->RegisterUIFactory("PM64:SPRITE", std::make_shared<PM64SpriteFactoryUI>());
-    this->RegisterUIFactory("PM64:MAP_TEXTURE", std::make_shared<PM64MapTextureFactoryUI>());
-    this->RegisterUIFactory("PM64:IMGFX_ANIM", std::make_shared<PM64ImgFXAnimFactoryUI>());
-    this->RegisterUIFactory("PM64:TITLE_DATA", std::make_shared<PM64TitleDataFactoryUI>());
-    this->RegisterUIFactory("PM64:STORY_IMAGE", std::make_shared<PM64StoryImageFactoryUI>());
-    UI::RegisterSequenceDriver("PM64:BGM", std::make_shared<SequencePlayerPM64>());
-    this->RegisterUIFactory("PM64:BGM", std::make_shared<UI::SequencePreviewUI>());
-#endif
-#ifdef NAUDIO_SUPPORT
-    this->RegisterUIFactory("NAUDIO:V0:SAMPLE", std::make_shared<SampleFactoryUI>());
-    UI::RegisterSequenceDriver("NAUDIO:V0:SEQUENCE", std::make_shared<SequencePlayerV0>());
-    this->RegisterUIFactory("NAUDIO:V0:SEQUENCE", std::make_shared<UI::SequencePreviewUI>());
-    UI::RegisterSequenceDriver("NAUDIO:V1:SEQUENCE", std::make_shared<SequencePlayerV1>());
-    this->RegisterUIFactory("NAUDIO:V1:SEQUENCE", std::make_shared<UI::SequencePreviewUI>());
-    this->RegisterUIFactory("NAUDIO:V1:SAMPLE", std::make_shared<NSampleFactoryUI>());
-#ifdef SF64_SUPPORT
-    // SF64: 3D skeleton preview, decoded messages, code preview for the rest.
-    this->RegisterUIFactory("SF64:SKELETON", std::make_shared<SF64::SkeletonFactoryUI>());
-    this->RegisterUIFactory("SF64:MESSAGE", std::make_shared<SF64::MessageFactoryUI>());
-    // 3D previews for collision meshes and hitbox volumes.
-    this->RegisterUIFactory("SF64:HITBOX", std::make_shared<SF64::HitboxFactoryUI>());
-    this->RegisterUIFactory("SF64:COLPOLY", std::make_shared<SF64::ColPolyFactoryUI>());
-    this->RegisterUIFactory("SF64:TRIANGLE", std::make_shared<SF64::TriangleFactoryUI>());
-    // Data/script types use the default code-preview card.
-    this->RegisterUIFactory("SF64:ANIM", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SF64:SCRIPT", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SF64:ENVIRONMENT", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SF64:OBJECT_INIT", std::make_shared<BaseFactoryUI>());
-    this->RegisterUIFactory("SF64:MSG_TABLE", std::make_shared<BaseFactoryUI>());
-#endif
-#endif
 #endif
 
 #ifndef __EMSCRIPTEN__ // We call this manually
@@ -1302,15 +1032,6 @@ void Companion::ProcessFile(YAML::Node root, std::atomic<size_t>& assetCount) {
         auto output = (this->gCurrentDirectory / entryName).string();
         std::replace(output.begin(), output.end(), '\\', '/');
 
-        if (node["type"]) {
-            const auto type = GetTypeNode(node);
-#ifdef NAUDIO_SUPPORT
-            if (type == "NAUDIO:V0:SAMPLE") {
-                AudioManager::Instance->bind_sample(node, output);
-            }
-#endif
-        }
-
         if (!node["offset"]) {
             continue;
         }
@@ -1578,17 +1299,8 @@ void Companion::Process(std::atomic<size_t>& assetCount) {
             this->gConfig.gbi.version = GBIVersion::f3db;
         } else if (key == "F3DEX2") {
             this->gConfig.gbi.version = GBIVersion::f3dex2;
-        } else if (key == "F3DEX2_PM64") {
-            this->gConfig.gbi.version = GBIVersion::f3dex2;
-            this->gConfig.gbi.subversion = GBIMinorVersion::PM64;
-        } else if (key == "F3DEX2_OoT") {
-            this->gConfig.gbi.version = GBIVersion::f3dex2;
-            this->gConfig.gbi.subversion = GBIMinorVersion::OoT;
         } else if (key == "F3DEXB") {
             this->gConfig.gbi.version = GBIVersion::f3dexb;
-        } else if (key == "F3DEX_MK64") {
-            this->gConfig.gbi.version = GBIVersion::f3dex;
-            this->gConfig.gbi.subversion = GBIMinorVersion::Mk64;
         } else if (key == "F3DEX_BK64") {
             this->gConfig.gbi.version = GBIVersion::f3dex;
             this->gConfig.gbi.subversion = GBIMinorVersion::BK64;
@@ -1693,9 +1405,6 @@ void Companion::Process(std::atomic<size_t>& assetCount) {
 
     SPDLOG_CRITICAL("------------------------------------------------");
 
-#ifdef NAUDIO_SUPPORT
-    AudioManager::Instance = new AudioManager();
-#endif
     std::unique_ptr<BinaryWrapper> wrapper;
 
     if (mShouldProcess) {

@@ -36,22 +36,6 @@ void Triangle2(const N64Gfx* gfx) {
     gfxd_puts(")");
 }
 
-void Quadrangle(const N64Gfx* gfx) {
-    auto w1 = gfx->words.w1;
-
-    auto v1 = std::to_string(((w1 >> 16) & 0xFF) / 2);
-    auto v2 = std::to_string(((w1 >> 8) & 0xFF) / 2);
-    auto v3 = std::to_string((w1 & 0xFF) / 2);
-    auto v4 = std::to_string(((w1 >> 24) & 0xFF) / 2);
-    auto flag = "0";
-
-    const auto str = v1 + ", " + v2 + ", " + v3 + ", " + v4 + ", " + flag;
-
-    gfxd_puts("gsSP1Quadrangle(");
-    gfxd_puts(str.c_str());
-    gfxd_puts(")");
-}
-
 int Vtx(uint32_t ptr, int32_t num) {
     ptr = Companion::Instance->PatchVirtualAddr(ptr);
     auto vtx = GetVtxOverlap(ptr);
