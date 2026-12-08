@@ -62,6 +62,150 @@ const char* FormatName(int16_t format) {
     }
 }
 
+/** The TEXTURE factory's name for a tile's fmt and siz. */
+const char* TileFormatName(uint32_t fmt, uint32_t siz) {
+    switch ((fmt << 2) | siz) {
+        case (0 << 2) | 2:
+            return "RGBA16";
+        case (0 << 2) | 3:
+            return "RGBA32";
+        case (2 << 2) | 0:
+            return "CI4";
+        case (2 << 2) | 1:
+            return "CI8";
+        case (3 << 2) | 0:
+            return "IA4";
+        case (3 << 2) | 1:
+            return "IA8";
+        case (3 << 2) | 2:
+            return "IA16";
+        case (4 << 2) | 0:
+            return "I4";
+        case (4 << 2) | 1:
+            return "I8";
+        default:
+            return nullptr;
+    }
+}
+
+/** Adds a texture for mods to replace, with its palette as <symbol>_TLUT. A shared palette keeps its first name. */
+void AddTexture(const std::string& symbol, uint32_t offset, const char* format, uint32_t width, uint32_t height,
+                uint32_t tlutOffset = 0, uint32_t colors = 0) {
+    YAML::Node tex;
+    if (colors != 0) {
+        std::string tlutSymbol = symbol + "_TLUT";
+        YAML::Node tlut;
+        tlut["type"] = "TEXTURE";
+        tlut["offset"] = tlutOffset;
+        tlut["format"] = "TLUT";
+        tlut["ctype"] = "u16";
+        tlut["colors"] = static_cast<int>(colors);
+        tlut["symbol"] = tlutSymbol;
+        if (auto found = Companion::Instance->AddAsset(tlut); found.has_value()) {
+            tlutSymbol = GetSafeNode<std::string>(found.value(), "symbol", tlutSymbol);
+        }
+        tex["tlut_symbol"] = tlutSymbol;
+    }
+    tex["type"] = "TEXTURE";
+    tex["offset"] = offset;
+    tex["format"] = format;
+    tex["ctype"] = "u16";
+    tex["width"] = static_cast<int>(width);
+    tex["height"] = static_cast<int>(height);
+    tex["symbol"] = symbol;
+    Companion::Instance->AddAsset(tex);
+}
+
+/**
+ * Emits each image a billboard's frames load as <sprite>_<frame>_<chunk>. An image an earlier frame loaded keeps
+ * that name.
+ */
+void EmitSpriteChunks(const std::string& symbol, const BTSpriteData& sprite) {
+    // The RDP's commands, the same in every microcode, so not in GBIOpcode's tables.
+    constexpr uint8_t opLoadTlut = 0xF0;
+    constexpr uint8_t opSetTileSize = 0xF2;
+    constexpr uint8_t opLoadBlock = 0xF3;
+    constexpr uint8_t opSetTile = 0xF5;
+    constexpr uint8_t opSetTImg = 0xFD;
+    const uint8_t opEndDL = Banjo::GBIOpcode("G_ENDDL");
+    const auto& words = sprite.mDLWords;
+    const uint32_t pixels = static_cast<uint32_t>(sprite.mPixelsOffset);
+
+    for (size_t f = 0; f < sprite.mFrames.size(); f++) {
+        uint32_t image = 0;
+        uint32_t loaded = 0;
+        uint32_t palette = 0;
+        uint32_t colors = 0;
+        uint32_t fmt = 0;
+        uint32_t siz = 0;
+        int chunk = 0;
+        for (size_t i = static_cast<size_t>(sprite.mFrames[f].unk4) * 2; i + 1 < words.size(); i += 2) {
+            const uint32_t w0 = words[i];
+            const uint32_t w1 = words[i + 1];
+            const uint8_t op = w0 >> 24;
+            const uint32_t tile = (w1 >> 24) & 7;
+            if (op == opEndDL) {
+                break;
+            }
+            if (op == opSetTImg) {
+                image = w1;
+            } else if (op == opLoadTlut) {
+                palette = image;
+                colors = ((w1 >> 14) & 0x3FF) + 1;
+            } else if (op == opLoadBlock) {
+                loaded = image;
+            } else if (op == opSetTile && tile == 0) {
+                fmt = (w0 >> 21) & 7;
+                siz = (w0 >> 19) & 3;
+            } else if (op == opSetTileSize && tile == 0 && loaded != 0) {
+                const char* format = TileFormatName(fmt, siz);
+                if ((loaded >> 24) == Banjo::kTexSegment && format != nullptr) {
+                    AddTexture(symbol + "_" + std::to_string(f) + "_" + std::to_string(chunk),
+                               pixels + (loaded & 0xFFFFFF), format, ((w1 >> 12) & 0xFFF) / 4 + 1, (w1 & 0xFFF) / 4 + 1,
+                               pixels + (palette & 0xFFFFFF), fmt == 2 ? colors : 0);
+                }
+                loaded = 0;
+                chunk++;
+            }
+        }
+    }
+}
+
+/**
+ * Emits each frame of a sprite with no display list as <sprite>_<frame>_0, the sprite's width by height, with the
+ * palette unk6 bytes past the image (func_800AF614).
+ */
+void EmitFrames(const std::string& symbol, const BTSpriteData& sprite) {
+    const char* format = FormatName(sprite.mFormat);
+    if (format == nullptr || sprite.mWidth <= 0 || sprite.mHeight <= 0) {
+        return;
+    }
+    const uint32_t pixels = static_cast<uint32_t>(sprite.mPixelsOffset);
+    for (size_t f = 0; f < sprite.mFrames.size(); f++) {
+        const BTSpriteFrame& frame = sprite.mFrames[f];
+        AddTexture(symbol + "_" + std::to_string(f) + "_0", pixels + frame.pixelOffset, format, sprite.mWidth,
+                   sprite.mHeight, pixels + frame.pixelOffset + frame.unk6, sprite.mTlutBytes / 2);
+    }
+}
+
+/**
+ * Emits each glyph of a glyph table as <font>_<glyph>, its whole w by h image; the font code draws x by y of it. A
+ * palettized font is left out, since the palette is the font's.
+ */
+void EmitGlyphs(const std::string& symbol, const BTSpriteData& font, uint32_t dataStart) {
+    const char* format = FormatName(font.mFormat);
+    if (format == nullptr || font.mTlutBytes != 0) {
+        return;
+    }
+    for (size_t i = 0; i < font.mGlyphs.size(); i++) {
+        const BTGlyph& g = font.mGlyphs[i];
+        if (g.w == 0 || g.h == 0 || g.size == 0) {
+            continue;
+        }
+        AddTexture(symbol + "_" + std::to_string(i), dataStart + g.offset, format, g.w, g.h);
+    }
+}
+
 std::vector<uint8_t> ReadBytes(LUS::BinaryReader& reader, uint32_t from, uint32_t to) {
     std::vector<uint8_t> out;
     if (to <= from) {
@@ -259,6 +403,7 @@ std::optional<std::shared_ptr<IParsedData>> BTSpriteFactory::parse(std::vector<u
             sprite->mGlyphs[i].size = next > sprite->mGlyphs[i].offset ? next - sprite->mGlyphs[i].offset : 0;
         }
         sprite->mPixels = ReadBytes(reader, dataStart, size);
+        EmitGlyphs(symbol, *sprite, dataStart);
         return sprite;
     }
 
@@ -323,6 +468,7 @@ std::optional<std::shared_ptr<IParsedData>> BTSpriteFactory::parse(std::vector<u
     sprite->mPixels = ReadBytes(reader, pixelsOffset, pixelEnd);
 
     if (!hasGeometry) {
+        EmitFrames(symbol, *sprite);
         return sprite;
     }
 
@@ -366,6 +512,7 @@ std::optional<std::shared_ptr<IParsedData>> BTSpriteFactory::parse(std::vector<u
         }
     }
 
+    EmitSpriteChunks(symbol, *sprite);
     return sprite;
 }
 
