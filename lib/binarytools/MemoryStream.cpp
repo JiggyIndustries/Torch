@@ -59,7 +59,7 @@ void LUS::MemoryStream::Write(char* srcBuffer, size_t length) {
         mBufferSize += length;
     }
 
-    memcpy_s(&mBuffer[mBaseAddress], length, srcBuffer, length);
+    memcpy_s(mBuffer.data() + mBaseAddress, length, srcBuffer, length);
     mBaseAddress += length;
 }
 
