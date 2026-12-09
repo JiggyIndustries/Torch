@@ -651,7 +651,11 @@ static void ParseCubeSection(LUS::BinaryReader& reader, std::shared_ptr<MapData>
         }
     }
 
-    // Section closes with a 0x00 (file_isNextByteExpected(fp, 0) in cubeList_fromFile)
+    // Section closes with a 0x00 (file_isNextByteExpected(fp, 0) in cubeList_fromFile). Some romhack setups end right
+    // after their last cube.
+    if (reader.GetBaseAddress() >= reader.GetLength()) {
+        return;
+    }
     size_t peekPos = reader.GetBaseAddress();
     uint8_t endMarker = reader.ReadUByte();
     reader.Seek(peekPos, LUS::SeekOffsetType::Start);
