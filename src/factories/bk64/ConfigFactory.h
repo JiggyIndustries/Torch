@@ -10,7 +10,7 @@ namespace BK64 {
 
 // Classification of a >16MB BK ROM.
 enum class RomhackKind {
-    NotRomhack,  // vanilla-sized ROM
+    NotRomhack,  // vanilla ROM
     BBRomhack,   // standard Banjo's Backpack build
     CustomBuild, // BK boot overlay present, but rebuilt/relocated internals
     UnknownRom,  // extended ROM with no recognizable BK boot overlay
@@ -74,9 +74,11 @@ enum class CodeConstantKey : uint16_t {
     COUNT
 };
 
+bool IsEditedUs10(const std::vector<uint8_t>& rom);
+
 // Vanilla BK is exactly 16MB. Anything bigger has been through Banjo's Backpack.
 inline bool IsRomhack(const std::vector<uint8_t>& rom) {
-    return rom.size() > 0x1000000;
+    return rom.size() > 0x1000000 || IsEditedUs10(rom);
 }
 
 // The aGameConfig blob read back out. Each table keeps its entries in blob order, so writing one back

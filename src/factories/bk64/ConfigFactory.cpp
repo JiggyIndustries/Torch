@@ -783,8 +783,20 @@ static bool DetectCustomCodeBlob(const std::vector<uint8_t>& rom, uint32_t& outB
     return false;
 }
 
+bool IsEditedUs10(const std::vector<uint8_t>& rom) {
+    // Game code NBKE, revision 0
+    if (rom.size() != 0x1000000 || std::memcmp(rom.data() + 0x3B, "NBKE", 4) != 0 || rom[0x3F] != 0) {
+        return false;
+    }
+    uint8_t sha1[20];
+    char hex[41];
+    Sha1Into(rom.data(), rom.size(), sha1);
+    Sha1HexString(sha1, hex);
+    return std::strcmp(hex, "1fe1632098865f639e22c11b9a81ee8f29c75d7a") != 0;
+}
+
 RomhackKind ClassifyRomhack(const std::vector<uint8_t>& rom) {
-    if (rom.size() <= 0x1000000) {
+    if (rom.size() <= 0x1000000 && !IsEditedUs10(rom)) {
         return RomhackKind::NotRomhack;
     }
 
