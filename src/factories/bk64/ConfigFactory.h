@@ -169,7 +169,7 @@ RomhackKind ClassifyRomhack(const std::vector<uint8_t>& rom);
 bool TrySynthesizeRomConfig(YAML::Node& config, const std::string& cartHash, const std::filesystem::path& romPath,
                             const std::vector<uint8_t>& rom);
 
-// Build the binary aGameConfig blob from a BB romhack ROM.
+// Build the binary aGameConfig blob from a BB romhack ROM, or one with rebuilt overlays.
 std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std::string& romName);
 
 // True for injected custom-code blobs and for CustomBuild ROMs.

@@ -9,10 +9,12 @@
 #include "spdlog/spdlog.h"
 #include "utils/TorchUtils.h"
 #include <algorithm>
+#include <array>
 #include <bk_zip/bk_unzip.h>
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <yaml-cpp/yaml.h>
 
@@ -152,13 +154,14 @@ struct WarpTailCall {
     uint32_t addr; // RAM, not an overlay offset
     int destBias;
 };
-static const WarpTailCall kWarpTailCalls[] = {
+using WarpTailCalls = std::array<WarpTailCall, 3>;
+static constexpr WarpTailCalls kWarpTailCalls = { {
     { 0x8031CC8C, 0x0000 }, // the plain warp
     { 0x8031DC8C, 0x1000 }, // Big Croc's nostrils, croc only
     { 0x8031DBAC, 0x2F00 }, // MMM drainpipe, pumpkin only
-};
+} };
 
-static int ResolveWarpDest(const uint8_t* f, uint32_t i, int rawImm) {
+static int ResolveWarpDest(const uint8_t* f, uint32_t i, int rawImm, const WarpTailCalls& calls = kWarpTailCalls) {
     if (i < 4) {
         return -1;
     }
@@ -167,7 +170,7 @@ static int ResolveWarpDest(const uint8_t* f, uint32_t i, int rawImm) {
         return -1;
     }
     uint32_t target = 0x80000000u | ((jal & 0x03FFFFFFu) << 2);
-    for (const auto& call : kWarpTailCalls) {
+    for (const auto& call : calls) {
         if (call.addr == target) {
             return rawImm + call.destBias;
         }
@@ -205,13 +208,13 @@ static void Sha1HexString(const uint8_t sha1[20], char out[41]) {
 
 // Sorted unique warp-function start offsets referenced by an F9CAE0 table, so each
 // scan can be bounded by the next function instead of a blind 200-byte window.
-static std::vector<uint32_t> CollectWarpFuncOffsets(const uint8_t* f9) {
+static std::vector<uint32_t> CollectWarpFuncOffsets(const uint8_t* table, uint32_t base) {
     std::vector<uint32_t> funcOffs;
     funcOffs.reserve(WARP_ENTRY_COUNT);
     for (int w = 0; w < WARP_ENTRY_COUNT; w++) {
-        uint32_t addr = ReadU32BE(f9 + WARP_TABLE_OFF + w * 4);
-        if (addr >= N64_OVL_BASE) {
-            funcOffs.push_back(addr - N64_OVL_BASE);
+        uint32_t addr = ReadU32BE(table + w * 4);
+        if (addr >= base) {
+            funcOffs.push_back(addr - base);
         }
     }
     std::sort(funcOffs.begin(), funcOffs.end());
@@ -376,7 +379,8 @@ static uint8_t* FindRelocatedF9CAE0(const std::vector<uint8_t>& rom, uint32_t f3
 // No-vanilla variant: find the warp stub's destination immediate in a single
 // overlay. Used when the hack overwrote its stock F9CAE0/F37F90 copies, so there
 // is nothing to diff against and every resolvable destination is emitted.
-static bool ScanWarpDestOnly(const uint8_t* ovl, uint32_t funcOff, uint32_t funcLen, uint32_t ovlSize, int& outDest) {
+static bool ScanWarpDestOnly(const uint8_t* ovl, uint32_t funcOff, uint32_t funcLen, uint32_t ovlSize, int& outDest,
+                             const WarpTailCalls& calls = kWarpTailCalls) {
     outDest = -1;
     uint32_t limit = std::min<uint32_t>(funcLen, 200);
     if (funcOff + limit > ovlSize || limit < 20) {
@@ -385,7 +389,7 @@ static bool ScanWarpDestOnly(const uint8_t* ovl, uint32_t funcOff, uint32_t func
     const uint8_t* f = ovl + funcOff;
     for (uint32_t i = 0; i + 20 <= limit; i += 4) {
         if ((f[i] == 0x24 || f[i] == 0x34) && f[i + 1] == 0x05 && memcmp(f + i + 4, kWarpEpilogue, 16) == 0) {
-            outDest = ResolveWarpDest(f, i, ReadU16BE(f + i + 2));
+            outDest = ResolveWarpDest(f, i, ReadU16BE(f + i + 2), calls);
             if (outDest >= 0) {
                 return true;
             }
@@ -432,6 +436,276 @@ static bool ScanWarpDestDiff(const uint8_t* vanOvl, const uint8_t* modOvl, uint3
         }
     }
     return false;
+}
+
+// Rebuilt overlays
+//
+// A hack recompiled from decomp source moves every table, so each one is found through the vanilla
+// function that loads it: matched on its words with the relocated fields masked, then read for the
+// address its %hi/%lo pair builds. core1's overlayAddressMap gives each overlay's RAM layout.
+
+// Where BuildGameConfigBlob reads the tables: offsets into core2's data (F9CAE0) and the lair's
+// (FCF698), and the RAM the warp and title pointers point into. A BB build keeps vanilla's.
+struct TableLayout {
+    uint32_t sceneDef = 0x7650;
+    uint32_t sceneRemap = 0x8288;
+    uint32_t skybox = 0x87B0;
+    uint32_t returnToLair = 0x8FD0;
+    uint32_t levelTitles = 0x8FFC;
+    uint32_t music = 0xA8F0;
+    uint32_t warps = WARP_TABLE_OFF;
+    uint32_t noteDoors = FCF698_NOTE_DOORS_OFF;
+    uint32_t jiggyPuzzles = FCF698_JIGGY_PUZZLES_OFF;
+    uint32_t codeBase = N64_OVL_BASE;
+    uint32_t dataBase = 0x80363590;
+    WarpTailCalls warpCalls = kWarpTailCalls;
+    // Rebuilt builds only.
+    uint32_t dataSize = 0;
+    uint32_t lairRom = 0;
+    uint32_t lairDataSize = 0;
+};
+
+// Boot's lui/addiu immediates for core1's rzip and the lair's (gOverlayTable[13].start).
+static constexpr uint32_t BOOT_CORE1_ROM_HI = 0x107A;
+static constexpr uint32_t BOOT_CORE1_ROM_LO = 0x1082;
+static constexpr uint32_t BOOT_LAIR_ROM_HI = 0x2902;
+static constexpr uint32_t BOOT_LAIR_ROM_LO = 0x292A;
+static constexpr uint32_t CORE1_RAM_BASE = 0x8023DA20;
+
+// overlayAddressMap rows: {name, ram_start, ram_end, rom_start, rom_end, text_start, text_end,
+// data_start, data_end, bss_start, bss_end}. The ROM fields are link addresses, not the rzips'.
+static constexpr uint32_t OVERLAY_MAP_ROW_SIZE = 0x2C;
+static constexpr uint32_t OVERLAY_MAP_LO_WORD = 16; // in overlayManagerload
+static constexpr int OVERLAY_MAP_CORE2 = 0;
+static constexpr int OVERLAY_MAP_LAIR = 13;
+
+// A vanilla function's masked words: the first four, the count, and the first word of their SHA-1.
+struct CodeSignature {
+    uint32_t prefix[4];
+    uint32_t words;
+    uint32_t hash;
+};
+
+struct TableAnchor {
+    uint32_t TableLayout::*table;
+    CodeSignature function;
+    uint32_t loWord; // the %lo that loads the table
+    int32_t addend;  // from that address to the table
+    bool lair = false;
+};
+
+static const CodeSignature kOverlayManagerLoad = { { 0x27BDFFC8, 0x14800003, 0xAFBF0034, 0x10000023 }, 43, 0x07AF84A1 };
+
+static const TableAnchor kTableAnchors[] = {
+    // _mapModel_mapIdToDescription
+    { &TableLayout::sceneDef, { { 0x3C020000, 0x24430000, 0x846E0000, 0x3C0F0000 }, 19, 0x7E30363A }, 1, 0 },
+    // func_8030AD00
+    { &TableLayout::sceneRemap, { { 0x3C0F0000, 0x85EF0000, 0x3C0E0000, 0x25CE0000 }, 18, 0xD0BB101B }, 1, 0 },
+    // sky_getMapSkyInfo
+    { &TableLayout::skybox, { { 0x3C020000, 0x24430000, 0x846E0000, 0x3C0F0000 }, 19, 0xA5162916 }, 1, 0 },
+    // gcpausemenu_returnToLair
+    { &TableLayout::returnToLair, { { 0x27BDFFE0, 0xAFBF0014, 0x0C000000, 0x00000000 }, 30, 0xB385D55E }, 19, 0 },
+    // gcpausemenu_printTotalsHeader
+    { &TableLayout::levelTitles, { { 0x27BDFFE8, 0x3C180000, 0x27180000, 0x000478C0 }, 18, 0x71759C15 }, 2, 0 },
+    // func_803225E0
+    { &TableLayout::music, { { 0x3C070000, 0x24E70000, 0x84EE0000, 0x27BDFFD8 }, 55, 0x18928596 }, 36, 0 },
+    // func_80334448
+    { &TableLayout::warps, { { 0x27BDFFD8, 0xAFBF001C, 0xAFB00018, 0x00808025 }, 53, 0xD9205ED8 }, 28, 0 },
+    // func_80387730, in the lair
+    { &TableLayout::noteDoors, { { 0x27BDFF48, 0xAFBF004C, 0xAFB60048, 0x0080B025 }, 414, 0x17CC23D4 }, 120, 2, true },
+    // jigsawPicture_isJigsawPictureComplete, in the lair
+    { &TableLayout::jiggyPuzzles, { { 0x3C0F0000, 0x25EF0000, 0x00047080, 0x27BDFFE0 }, 17, 0x820F3997 }, 1, 0, true },
+};
+
+// kWarpTailCalls' functions, in order.
+static const CodeSignature kWarpTailCallSignatures[] = {
+    { { 0x3C0E0000, 0x91CE0000, 0x27BDFFD0, 0xAFBF0014 }, 37, 0xD4024B0B }, // func_8031CC8C
+    { { 0x27BDFFE8, 0xAFBF0014, 0xAFA40018, 0x0C000000 }, 15, 0x48436089 }, // warp_bgsEnterMrVileNostril
+    { { 0x27BDFFE8, 0xAFBF0014, 0xAFA40018, 0x0C000000 }, 15, 0x04ED5D59 }, // warp_mmmEnterRainBarrel
+};
+
+// Tracks which registers hold a lui value. Step() returns the word with its relocated field (j/jal
+// target, lui or %lo immediate) masked, and leaves the address a %lo builds in `address`.
+struct HiLoTracker {
+    uint32_t live = 0;
+    uint32_t hi[32] = {};
+    uint32_t address = 0;
+    bool returning = false;
+
+    bool Live(uint32_t reg) const {
+        return (live >> reg) & 1;
+    }
+
+    uint32_t Step(uint32_t w) {
+        const uint32_t op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31;
+        const uint32_t funct = w & 0x3F;
+        // addiu and the GPR loads; the stores and FPU loads take a %lo but leave rt alone.
+        const bool writesRt = op == 0x09 || (op >= 0x20 && op <= 0x25 && op != 0x22);
+        const bool takesLo =
+            writesRt || op == 0x28 || op == 0x29 || op == 0x2B || op == 0x31 || op == 0x35 || op == 0x39 || op == 0x3D;
+        uint32_t masked = w;
+        address = 0;
+        if (op == 0x02 || op == 0x03) {
+            masked = w & 0xFC000000;
+        } else if (op == 0x0F) {
+            masked = w & 0xFFFF0000;
+            live |= 1u << rt;
+            hi[rt] = w << 16;
+        } else if (takesLo && Live(rs)) {
+            masked = w & 0xFFFF0000;
+            address = hi[rs] + static_cast<int16_t>(w & 0xFFFF);
+            if (writesRt) {
+                live &= ~(1u << rt);
+            }
+        } else if (op == 0 && funct == 0x21 && (Live(rs) || Live(rt))) {
+            hi[rd] = Live(rs) ? hi[rs] : hi[rt];
+            live |= 1u << rd;
+        } else if (op == 0 && funct != 0x08 && funct != 0x09 && (funct < 0x18 || funct > 0x1B)) {
+            live &= ~(1u << rd);
+        } else if ((op >= 0x08 && op <= 0x0E) || writesRt) {
+            live &= ~(1u << rt);
+        }
+        if (returning) {
+            live = 0;
+        }
+        returning = w == 0x03E00008; // jr $ra; its delay slot still runs
+        return masked;
+    }
+};
+
+static std::vector<uint32_t> MaskRelocations(const uint8_t* code, uint32_t size) {
+    HiLoTracker regs;
+    std::vector<uint32_t> masked(size / 4);
+    for (size_t i = 0; i < masked.size(); i++) {
+        masked[i] = regs.Step(ReadU32BE(code + i * 4));
+    }
+    return masked;
+}
+
+// The address built by the %lo at `loWord` of the function at `fn`, or 0.
+static uint32_t LoAddress(const uint8_t* fn, uint32_t loWord) {
+    HiLoTracker regs;
+    for (uint32_t i = 0; i <= loWord; i++) {
+        regs.Step(ReadU32BE(fn + i * 4));
+    }
+    return regs.address;
+}
+
+// Byte offset of the one function matching `sig`, or -1 if none or several do.
+static int64_t FindSignature(const std::vector<uint32_t>& masked, const CodeSignature& sig) {
+    int64_t found = -1;
+    for (size_t i = 0; i + sig.words <= masked.size(); i++) {
+        if (!std::equal(sig.prefix, sig.prefix + 4, masked.begin() + i)) {
+            continue;
+        }
+        std::vector<uint8_t> bytes;
+        for (size_t k = 0; k < sig.words; k++) {
+            PushBE(bytes, masked[i + k], 4);
+        }
+        uint8_t sha1[20];
+        Sha1Into(bytes.data(), bytes.size(), sha1);
+        if (ReadU32BE(sha1) != sig.hash) {
+            continue;
+        }
+        if (found >= 0) {
+            return -1;
+        }
+        found = static_cast<int64_t>(i) * 4;
+    }
+    return found;
+}
+
+// The rzip stream after the one at `start`: the next header that inflates to `size` bytes, or to
+// whatever it declares when `size` is 0. Caller frees.
+static uint8_t* UnzipNextStream(const std::vector<uint8_t>& rom, uint32_t start, uint32_t size, uint32_t& outSize) {
+    for (size_t off = size_t(start) + 6; off + 6 < rom.size(); off++) {
+        if (rom[off] != 0x11 || rom[off + 1] != 0x72 || (size != 0 && ReadU32BE(rom.data() + off + 2) != size)) {
+            continue;
+        }
+        uint32_t sz = static_cast<uint32_t>(rom.size() - off);
+        try {
+            if (uint8_t* data = bk_unzip(rom.data() + off, &sz)) {
+                outSize = sz;
+                return data;
+            }
+        } catch (...) {}
+    }
+    outSize = 0;
+    return nullptr;
+}
+
+struct RebuiltOverlay {
+    const uint8_t* code;
+    std::vector<uint32_t> masked;
+    uint32_t text;
+    uint32_t data;
+    uint32_t dataSize;
+};
+
+// Fills `out` from a rebuilt build's code. False if the overlay map or any anchor isn't found.
+static bool LocateRebuiltTables(const std::vector<uint8_t>& rom, const uint8_t* core2, uint32_t core2Size,
+                                TableLayout& out) {
+    using Buffer = std::unique_ptr<uint8_t, decltype(&free)>;
+    const auto bootAddress = [&rom](uint32_t hi, uint32_t lo) {
+        return (static_cast<uint32_t>(ReadU16BE(rom.data() + hi)) << 16) + ReadS16BE(rom.data() + lo);
+    };
+
+    const uint32_t core1Rom = bootAddress(BOOT_CORE1_ROM_HI, BOOT_CORE1_ROM_LO);
+    uint32_t core1Size = 0, core1DataSize = 0;
+    Buffer core1(TryUnzipAt(rom, core1Rom, &core1Size), &free);
+    Buffer core1Data(core1 ? UnzipNextStream(rom, core1Rom, 0, core1DataSize) : nullptr, &free);
+    const int64_t loader = core1Data ? FindSignature(MaskRelocations(core1.get(), core1Size), kOverlayManagerLoad) : -1;
+    if (loader < 0) {
+        return false;
+    }
+    const uint32_t mapOffset = LoAddress(core1.get() + loader, OVERLAY_MAP_LO_WORD) - (CORE1_RAM_BASE + core1Size);
+
+    const auto readOverlay = [&](int row, const uint8_t* code, uint32_t size, RebuiltOverlay& ovl) {
+        const uint64_t off = uint64_t(mapOffset) + row * OVERLAY_MAP_ROW_SIZE;
+        if (code == nullptr || off + OVERLAY_MAP_ROW_SIZE > core1DataSize) {
+            return false;
+        }
+        const uint8_t* fields = core1Data.get() + off;
+        ovl = { code, MaskRelocations(code, size), ReadU32BE(fields + 5 * 4), ReadU32BE(fields + 7 * 4),
+                ReadU32BE(fields + 8 * 4) - ReadU32BE(fields + 7 * 4) };
+        return ovl.data - ovl.text == size;
+    };
+    const uint32_t lairRom = bootAddress(BOOT_LAIR_ROM_HI, BOOT_LAIR_ROM_LO);
+    uint32_t lairSize = 0;
+    Buffer lair(TryUnzipAt(rom, lairRom, &lairSize), &free);
+    RebuiltOverlay core2Ovl, lairOvl;
+    if (!readOverlay(OVERLAY_MAP_CORE2, core2, core2Size, core2Ovl) ||
+        !readOverlay(OVERLAY_MAP_LAIR, lair.get(), lairSize, lairOvl)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < std::size(kTableAnchors); i++) {
+        const TableAnchor& anchor = kTableAnchors[i];
+        const RebuiltOverlay& ovl = anchor.lair ? lairOvl : core2Ovl;
+        const int64_t fn = FindSignature(ovl.masked, anchor.function);
+        const uint32_t table = fn < 0 ? UINT32_MAX : LoAddress(ovl.code + fn, anchor.loWord) + anchor.addend - ovl.data;
+        if (table >= ovl.dataSize) {
+            SPDLOG_WARN("[ConfigFactory] Rebuilt overlays: table anchor {} not found", i);
+            return false;
+        }
+        out.*anchor.table = table;
+    }
+    for (size_t i = 0; i < out.warpCalls.size(); i++) {
+        const int64_t fn = FindSignature(core2Ovl.masked, kWarpTailCallSignatures[i]);
+        if (fn < 0) {
+            SPDLOG_WARN("[ConfigFactory] Rebuilt overlays: warp tail call {} not found", i);
+            return false;
+        }
+        out.warpCalls[i].addr = core2Ovl.text + static_cast<uint32_t>(fn);
+    }
+    out.codeBase = core2Ovl.text;
+    out.dataBase = core2Ovl.data;
+    out.dataSize = core2Ovl.dataSize;
+    out.lairRom = lairRom;
+    out.lairDataSize = lairOvl.dataSize;
+    SPDLOG_INFO("[ConfigFactory] Rebuilt overlays: core2 text 0x{:08X} data 0x{:08X}, lair at ROM 0x{:X}",
+                core2Ovl.text, core2Ovl.data, lairRom);
+    return true;
 }
 
 // Custom-code blob detection
@@ -872,6 +1146,7 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
     // Find patched overlay
     uint32_t overlaySize = 0, f37RomAddr = 0;
     uint8_t* overlay = nullptr;
+    TableLayout layout;
     if (kind == RomhackKind::BBRomhack) {
         overlay = FindPatchedOverlay(rom, overlaySize, f37RomAddr);
         if (!overlay)
@@ -879,6 +1154,13 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
         SPDLOG_INFO("[ConfigFactory] Found patched overlay at ROM 0x{:X} ({} bytes)", f37RomAddr, overlaySize);
     } else {
         SPDLOG_WARN("[ConfigFactory] This romhack was not built with Banjo's Backpack and must be ported.");
+        overlay = FindPatchedOverlay(rom, overlaySize, f37RomAddr);
+        if (overlay == nullptr || !LocateRebuiltTables(rom, overlay, overlaySize, layout)) {
+            SPDLOG_WARN("[ConfigFactory] Couldn't find this build's tables through its code; skipping them.");
+            free(overlay);
+            overlay = nullptr;
+            f37RomAddr = 0;
+        }
     }
 
     BlobWriter blob;
@@ -944,7 +1226,7 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
     }
 
     // Section: CODE_CONSTANTS
-    if (overlay != nullptr) {
+    if (kind == RomhackKind::BBRomhack) {
         size_t secPos = blob.beginSection(ConfigSectionType::CODE_CONSTANTS);
         uint16_t count = 0;
 
@@ -972,11 +1254,13 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
 
     // F9CAE0 sections
     if (f37RomAddr > 0) {
+        const bool rebuilt = kind == RomhackKind::CustomBuild;
         uint32_t modSize = 0, vanSize = 0x100000;
-        uint8_t* modF9 = FindRelocatedF9CAE0(rom, f37RomAddr, modSize);
+        uint8_t* modF9 = rebuilt ? UnzipNextStream(rom, f37RomAddr, layout.dataSize, modSize)
+                                 : FindRelocatedF9CAE0(rom, f37RomAddr, modSize);
 
-        // Vanilla F9CAE0 at original location
-        uint8_t* vanF9 = TryUnzipAt(rom, VANILLA_F9CAE0, &vanSize);
+        // Vanilla F9CAE0 at original location. A rebuilt build's tables don't line up with it.
+        uint8_t* vanF9 = rebuilt ? nullptr : TryUnzipAt(rom, VANILLA_F9CAE0, &vanSize);
 
         // Some hacks relocate F9CAE0 and overwrite the stock copy,
         // so there is no vanilla reference in the ROM to diff against.
@@ -990,13 +1274,13 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             }
 
             // Section 2: SCENE_REMAP (D_8036B810 at offset 0x8288)
-            if (f9Size > 0x8288 + 155 * 8) {
+            if (f9Size > layout.sceneRemap + 155 * 8) {
                 size_t secPos = blob.beginSection(ConfigSectionType::SCENE_REMAP);
                 uint16_t count = 0;
 
-                for (uint32_t off = 0x8288; off + 4 <= f9Size; off += 8) {
+                for (uint32_t off = layout.sceneRemap; off + 4 <= f9Size; off += 8) {
                     uint16_t mapId = ReadU16BE(modF9 + off);
-                    if (mapId == 0 && off > 0x8288 + 8)
+                    if (mapId == 0 && off > layout.sceneRemap + 8)
                         break;
                     if (mapId == 0)
                         continue;
@@ -1021,12 +1305,12 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             }
 
             // Section 3: RETURN_TO_LAIR (D_8036C560 at offset 0x8FD0)
-            if (f9Size > 0x8FD0 + 11 * 4) {
+            if (f9Size > layout.returnToLair + 11 * 4) {
                 size_t secPos = blob.beginSection(ConfigSectionType::RETURN_TO_LAIR);
                 uint16_t count = 0;
 
                 for (int i = 0; i < 11; i++) {
-                    uint32_t off = 0x8FD0 + i * 4;
+                    uint32_t off = layout.returnToLair + i * 4;
                     uint16_t modMap = ReadU16BE(modF9 + off);
                     uint16_t modExit = ReadU16BE(modF9 + off + 2);
                     uint16_t vanMap = haveVanF9 ? ReadU16BE(vanF9 + off) : 0;
@@ -1052,13 +1336,13 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             }
 
             // Section 4: MUSIC (offset 0xA8F0)
-            if (f9Size > 0xA8F0 + 8) {
+            if (f9Size > layout.music + 8) {
                 size_t secPos = blob.beginSection(ConfigSectionType::MUSIC);
                 uint16_t count = 0;
 
-                for (uint32_t off = 0xA8F0; off + 8 <= f9Size; off += 8) {
+                for (uint32_t off = layout.music; off + 8 <= f9Size; off += 8) {
                     uint16_t mapId = ReadU16BE(modF9 + off);
-                    if (mapId == 0 && off > 0xA8F0 + 8)
+                    if (mapId == 0 && off > layout.music + 8)
                         break;
                     if (mapId == 0)
                         continue;
@@ -1088,14 +1372,14 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             //   +4:  s16 model1 (BE), +8: f32 scale1 (BE), +12: f32 rot1 (BE)
             //   +16: s16 model2 (BE), +20: f32 scale2 (BE), +24: f32 rot2 (BE)
             //   +28: s16 model3 (BE), +32: f32 scale3 (BE), +36: f32 rot3 (BE)
-            if (f9Size > 0x87B0 + 40) {
+            if (f9Size > layout.skybox + 40) {
                 size_t secPos = blob.beginSection(ConfigSectionType::SKYBOX);
                 uint16_t count = 0;
                 std::vector<uint16_t> hackMaps;
 
-                for (uint32_t off = 0x87B0; off + 40 <= f9Size; off += 40) {
+                for (uint32_t off = layout.skybox; off + 40 <= f9Size; off += 40) {
                     uint16_t sceneId = ReadU16BE(modF9 + off);
-                    if (sceneId == 0 && off > 0x87B0 + 40)
+                    if (sceneId == 0 && off > layout.skybox + 40)
                         break;
                     if (sceneId == 0)
                         continue;
@@ -1123,9 +1407,9 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                 // a new map). Diff-only emission would leave the port falling back
                 // to its built-in vanilla table and drawing a sky the hack deleted.
                 // An all-zero entry makes the runtime override resolve to "no skybox".
-                for (uint32_t off = 0x87B0; haveVanF9 && off + 40 <= f9Size; off += 40) {
+                for (uint32_t off = layout.skybox; haveVanF9 && off + 40 <= f9Size; off += 40) {
                     uint16_t vanId = ReadU16BE(vanF9 + off);
-                    if (vanId == 0 && off > 0x87B0 + 40)
+                    if (vanId == 0 && off > layout.skybox + 40)
                         break;
                     if (vanId == 0)
                         continue;
@@ -1152,13 +1436,13 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             // Section 6: SCENE_DEF (offset 0x7650, 24-byte MIPS entries)
             // MapModelDescription: {s16 map, s16 opa, s16 xlu, s16 min[3], s16
             // max[3], pad[2], f32 scale}
-            if (f9Size > 0x7650 + 24) {
+            if (f9Size > layout.sceneDef + 24) {
                 size_t secPos = blob.beginSection(ConfigSectionType::SCENE_DEF);
                 uint16_t count = 0;
 
-                for (uint32_t off = 0x7650; off + 24 <= f9Size; off += 24) {
+                for (uint32_t off = layout.sceneDef; off + 24 <= f9Size; off += 24) {
                     uint16_t sceneId = ReadU16BE(modF9 + off);
-                    if (sceneId == 0 && off > 0x7650 + 24)
+                    if (sceneId == 0 && off > layout.sceneDef + 24)
                         break;
                     if (sceneId == 0)
                         continue;
@@ -1188,37 +1472,47 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             }
 
             // Section 9: LEVEL_NAMES (F9CAE0 offset 86068-86302, null-terminated
-            // ASCII)
-            if (f9Size > 86302) {
-                size_t secPos = blob.beginSection(ConfigSectionType::LEVEL_NAMES);
-                uint16_t count = 0;
-
+            // ASCII). A rebuilt build's are read through the pause menu's {level, x, char*} rows.
+            std::vector<std::string> names;
+            if (rebuilt) {
+                for (uint32_t row = layout.levelTitles; row + 8 <= f9Size && names.size() < 13; row += 8) {
+                    const uint32_t text = ReadU32BE(modF9 + row + 4) - layout.dataBase;
+                    const uint8_t* end = std::find(modF9 + std::min(text, f9Size), modF9 + f9Size, 0);
+                    if (end == modF9 + f9Size) {
+                        break;
+                    }
+                    names.emplace_back(reinterpret_cast<char*>(modF9 + text), end - (modF9 + text));
+                }
+            } else if (f9Size > 86302) {
                 // Parse the same way BB does: scan for null-terminated strings
-                int nameIdx = 0;
                 uint32_t nameStart = 0;
-                for (uint32_t off = 86068; off < 86302 && nameIdx < 13; off++) {
+                for (uint32_t off = 86068; off < 86302 && names.size() < 13; off++) {
                     if (modF9[off] == 0) {
                         if (nameStart > 0) {
-                            // Compare against vanilla
-                            uint32_t len = off - nameStart;
-                            std::string modName(reinterpret_cast<char*>(modF9 + nameStart), len);
-                            bool differs = (nameIdx >= 13) || (modName != sVanillaLevelNames[nameIdx]);
-                            if (differs) {
-                                blob.writeU8(static_cast<uint8_t>(nameIdx));
-                                blob.writeU8(static_cast<uint8_t>(len));
-                                for (uint32_t c = 0; c < len; c++) {
-                                    blob.writeU8(modF9[nameStart + c]);
-                                }
-                                count++;
-                                SPDLOG_INFO("[ConfigFactory] level_name[{}] = \"{}\"", nameIdx, modName);
-                            }
-                            nameIdx++;
+                            names.emplace_back(reinterpret_cast<char*>(modF9 + nameStart), off - nameStart);
                             nameStart = 0;
                         }
                     } else {
                         if (nameStart == 0) {
                             nameStart = off;
                         }
+                    }
+                }
+            }
+            if (!names.empty()) {
+                size_t secPos = blob.beginSection(ConfigSectionType::LEVEL_NAMES);
+                uint16_t count = 0;
+
+                // Compare against vanilla
+                for (size_t i = 0; i < names.size(); i++) {
+                    if (names[i] != sVanillaLevelNames[i]) {
+                        blob.writeU8(static_cast<uint8_t>(i));
+                        blob.writeU8(static_cast<uint8_t>(names[i].size()));
+                        for (char c : names[i]) {
+                            blob.writeU8(static_cast<uint8_t>(c));
+                        }
+                        count++;
+                        SPDLOG_INFO("[ConfigFactory] level_name[{}] = \"{}\"", i, names[i]);
                     }
                 }
 
@@ -1244,20 +1538,21 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                 // table pointing into its overlay, so resolve and emit them all.
                 const bool warpDiffMode = (haveVanF9 && vanOvl != nullptr);
                 const uint8_t* warpF9 = haveVanF9 ? vanF9 : modF9;
-                if ((warpDiffMode || !haveVanF9) && f9Size > WARP_TABLE_OFF + WARP_ENTRY_COUNT * 4) {
+                if ((warpDiffMode || !haveVanF9) && f9Size > layout.warps + WARP_ENTRY_COUNT * 4) {
                     size_t secPos = blob.beginSection(ConfigSectionType::WARP_DESTINATIONS);
                     uint16_t count = 0;
 
-                    const std::vector<uint32_t> funcOffs = CollectWarpFuncOffsets(warpF9);
+                    const std::vector<uint32_t> funcOffs =
+                        CollectWarpFuncOffsets(warpF9 + layout.warps, layout.codeBase);
 
                     uint32_t scanSize = warpDiffMode ? std::min(vanOvlSize, overlaySize) : overlaySize;
                     for (int w = 0; w < WARP_ENTRY_COUNT; w++) {
-                        uint32_t tOff = WARP_TABLE_OFF + w * 4;
+                        uint32_t tOff = layout.warps + w * 4;
                         uint32_t addr = ReadU32BE(warpF9 + tOff);
-                        if (addr < N64_OVL_BASE) {
+                        if (addr < layout.codeBase) {
                             continue;
                         }
-                        uint32_t funcOff = addr - N64_OVL_BASE;
+                        uint32_t funcOff = addr - layout.codeBase;
 
                         auto next = std::upper_bound(funcOffs.begin(), funcOffs.end(), funcOff);
                         uint32_t funcLen = (next != funcOffs.end()) ? (*next - funcOff) : 200;
@@ -1270,7 +1565,8 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                             // No in-ROM vanilla table to diff against (relocated F9CAE0):
                             // compare against the vanilla destinations from hashes.yaml.
                             vanDest = GetVanillaWarpDest(static_cast<uint32_t>(w));
-                            emit = ScanWarpDestOnly(overlay, funcOff, funcLen, scanSize, modDest) && modDest != vanDest;
+                            emit = ScanWarpDestOnly(overlay, funcOff, funcLen, scanSize, modDest, layout.warpCalls) &&
+                                   modDest != vanDest;
                         }
                         if (emit) {
                             blob.writeU16(static_cast<uint16_t>(w));
@@ -1306,18 +1602,27 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
 
     free(overlay);
 
-    // FCF698 sections (lair overlay objects, uncompressed in globalized blob)
+    // FCF698 sections (lair overlay objects, uncompressed in globalized blob; a rebuilt build's are
+    // in the lair's data stream)
+    const uint8_t* fcf = nullptr;
+    uint32_t fcfSize = 0;
+    uint8_t* lairData = nullptr;
     if (kind == RomhackKind::BBRomhack && rom.size() > FCF698_ROM_OFFSET + FCF698_SIZE) {
-        const uint8_t* fcf = rom.data() + FCF698_ROM_OFFSET;
-
+        fcf = rom.data() + FCF698_ROM_OFFSET;
+        fcfSize = FCF698_SIZE;
+    } else if (layout.lairRom != 0) {
+        lairData = UnzipNextStream(rom, layout.lairRom, layout.lairDataSize, fcfSize);
+        fcf = lairData;
+    }
+    if (fcf != nullptr && fcfSize >= layout.noteDoors + 12 * 2 && fcfSize >= layout.jiggyPuzzles + 11 * 4) {
         // A fully zeroed region means this build doesn't globalize the FCF698 data.
-        bool regionPresent = std::any_of(fcf, fcf + FCF698_SIZE, [](uint8_t b) { return b != 0; });
+        bool regionPresent = std::any_of(fcf, fcf + fcfSize, [](uint8_t b) { return b != 0; });
         if (!regionPresent) {
             SPDLOG_WARN("[ConfigFactory] FCF698 region is zeroed; skipping note door / jiggy puzzle sections");
         }
 
         // Validate: first note door value should be a reasonable u16 (0-10000)
-        uint16_t firstDoor = ReadU16BE(fcf + FCF698_NOTE_DOORS_OFF);
+        uint16_t firstDoor = ReadU16BE(fcf + layout.noteDoors);
         if (regionPresent && firstDoor <= 10000) {
             // Section 7: NOTE_DOORS
             {
@@ -1325,7 +1630,7 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                 uint16_t count = 0;
 
                 for (int i = 0; i < 12; i++) {
-                    uint16_t val = ReadU16BE(fcf + FCF698_NOTE_DOORS_OFF + i * 2);
+                    uint16_t val = ReadU16BE(fcf + layout.noteDoors + i * 2);
                     if (val != sVanillaNoteDoors[i]) {
                         blob.writeU8(static_cast<uint8_t>(i));
                         blob.writeU8(0); // pad
@@ -1349,9 +1654,9 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                 uint16_t count = 0;
 
                 for (int i = 0; i < 11; i++) {
-                    uint8_t cost = fcf[FCF698_JIGGY_PUZZLES_OFF + i * 4];
-                    uint8_t size = fcf[FCF698_JIGGY_PUZZLES_OFF + i * 4 + 1];
-                    uint16_t flag = ReadU16BE(fcf + FCF698_JIGGY_PUZZLES_OFF + i * 4 + 2);
+                    uint8_t cost = fcf[layout.jiggyPuzzles + i * 4];
+                    uint8_t size = fcf[layout.jiggyPuzzles + i * 4 + 1];
+                    uint16_t flag = ReadU16BE(fcf + layout.jiggyPuzzles + i * 4 + 2);
                     if (cost != sVanillaJiggyCosts[i] || size != sVanillaJiggySizes[i] ||
                         flag != sVanillaJiggyFlags[i]) {
                         blob.writeU8(static_cast<uint8_t>(i));
@@ -1380,6 +1685,7 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                         firstDoor);
         }
     }
+    free(lairData);
 
     // Patch section count
     blob.patchU16(sectionCountPos, sectionCount);
@@ -2077,7 +2383,7 @@ void EmitAssetHashes(const std::filesystem::path& romPath, const std::filesystem
             << "# destination are omitted.\n"
             << "warps:\n";
 
-        const std::vector<uint32_t> funcOffs = CollectWarpFuncOffsets(f9);
+        const std::vector<uint32_t> funcOffs = CollectWarpFuncOffsets(f9 + WARP_TABLE_OFF, N64_OVL_BASE);
 
         for (int w = 0; w < WARP_ENTRY_COUNT; w++) {
             uint32_t addr = ReadU32BE(f9 + WARP_TABLE_OFF + w * 4);
