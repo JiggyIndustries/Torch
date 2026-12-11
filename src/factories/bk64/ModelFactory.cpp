@@ -574,6 +574,23 @@ std::optional<std::shared_ptr<IParsedData>> ModelFactory::parse(std::vector<uint
         modelData->mHasDL = true;
         auto dlCount = reader.ReadUInt32();
         auto unkDLInfo = reader.ReadUInt32();
+        // A count can run past the section into the next one's header, which would split those
+        // words off as a sub-DL.
+        uint32_t dlSectionEnd = UINT32_MAX;
+        for (uint32_t next : { geoLayoutOffset, static_cast<uint32_t>(textureSetupOffset), vertexSetupOffset,
+                               unkHitboxInfoOffset, animationSetupOffset, collisionSetupOffset, modelUnk20Offset,
+                               effectsSetupOffset, modelUnk28Offset, animatedTextureOffset }) {
+            if (next > displayListSetupOffset) {
+                dlSectionEnd = std::min(dlSectionEnd, next);
+            }
+        }
+        if (dlSectionEnd != UINT32_MAX) {
+            const uint32_t dlRoom = (dlSectionEnd - displayListSetupOffset - GFX_HEADER_SIZE) / GFX_CMD_SIZE;
+            if (dlCount > dlRoom) {
+                SPDLOG_WARN("[BKModel] {} DL count {} runs past its section; using {}", symbol, dlCount, dlRoom);
+                dlCount = dlRoom;
+            }
+        }
         modelData->mDLCount = dlCount;
         modelData->mDLUnkInfo = unkDLInfo;
 
