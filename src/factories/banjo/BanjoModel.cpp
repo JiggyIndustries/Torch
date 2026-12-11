@@ -3,7 +3,6 @@
 #include "spdlog/spdlog.h"
 #include "utils/TorchUtils.h"
 #include <algorithm>
-#include <bit>
 
 namespace Banjo {
 
@@ -172,7 +171,7 @@ uint16_t BeU16(const uint8_t* d, uint32_t p) {
 }
 
 float BeF32(const uint8_t* d, uint32_t p) {
-    return std::bit_cast<float>(BeU32(d, p));
+    return Torch::as_float(BeU32(d, p));
 }
 
 /** Sections are 8-byte aligned throughout Tooie, geo commands included. */

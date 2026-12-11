@@ -6,7 +6,6 @@
 #include "utils/Decompressor.h"
 #include "utils/TorchUtils.h"
 #include <algorithm>
-#include <bit>
 
 namespace BT64 {
 
@@ -682,7 +681,7 @@ uint32_t ReadVpl(const uint8_t* data, uint32_t p, uint32_t end, BTDbVpl& vpl) {
     }
 
     const uint32_t blockCount = beU32(p + 0x14);
-    vpl.scale = std::bit_cast<float>(beU32(p + 0x18));
+    vpl.scale = Torch::as_float(beU32(p + 0x18));
     vpl.blockOffset = beU32(p + 0x1C);
     vpl.indexTotal = beU16(p + 0x20);
     vpl.maxCellCount = beU16(p + 0x22);
@@ -1588,8 +1587,8 @@ std::optional<std::shared_ptr<IParsedData>> BTModelFactory::parse(std::vector<ui
             }
             BTDbShiftEntry ent{};
             for (float* pair : { ent.unk0, ent.unk8, ent.unk10 }) {
-                pair[0] = std::bit_cast<float>(reader.ReadUInt32());
-                pair[1] = std::bit_cast<float>(reader.ReadUInt32());
+                pair[0] = Torch::as_float(reader.ReadUInt32());
+                pair[1] = Torch::as_float(reader.ReadUInt32());
             }
             ent.vtxIndex = reader.ReadInt16();
             ent.count = reader.ReadInt16();
@@ -1600,7 +1599,7 @@ std::optional<std::shared_ptr<IParsedData>> BTModelFactory::parse(std::vector<ui
             }
             ent.points.reserve(points * 2u);
             for (uint32_t k = 0; k < points * 2u; k++) {
-                ent.points.push_back(std::bit_cast<float>(reader.ReadUInt32()));
+                ent.points.push_back(Torch::as_float(reader.ReadUInt32()));
             }
             shift.entries.push_back(std::move(ent));
         }

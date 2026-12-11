@@ -6,6 +6,7 @@
 #include <sstream>
 #include <iomanip>
 #include <cstdint>
+#include <cstring>
 #include <algorithm>
 #include <filesystem>
 
@@ -31,6 +32,13 @@ constexpr bool contains(const Container& c, const Key& k) {
 #else
     return c.find(k) != c.end();
 #endif
+}
+
+// std::bit_cast<float>, which libstdc++ 10 doesn't have.
+inline float as_float(uint32_t bits) {
+    float value;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
 }
 
 uint32_t translate(uint32_t offset);
