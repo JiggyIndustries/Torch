@@ -14,6 +14,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <yaml-cpp/yaml.h>
@@ -708,6 +709,110 @@ static bool LocateRebuiltTables(const std::vector<uint8_t>& rom, const uint8_t* 
     return true;
 }
 
+// Vanilla tables
+//
+// A ROM with no vanilla F9CAE0 left has its table rows diffed by key against vanilla's, which
+// `torch hashes` writes to hashes.yaml as each row's key and fields.
+
+// A field's {offset, size} in the big-endian row. Listed in the order the section writes them.
+struct RowField {
+    uint32_t offset;
+    uint32_t size;
+};
+
+struct VanillaTable {
+    const char* name;
+    uint32_t TableLayout::*start;
+    uint32_t stride;
+    uint32_t count; // rows keyed by index when set, else by each row's leading map
+    std::vector<RowField> fields;
+};
+
+static const VanillaTable kVanillaSceneRemap = { "scene_remap", &TableLayout::sceneRemap, 8, 0, { { 2, 2 } } };
+static const VanillaTable kVanillaReturnToLair = {
+    "return_to_lair", &TableLayout::returnToLair, 4, 11, { { 0, 2 }, { 2, 2 } }
+};
+static const VanillaTable kVanillaMusic = { "music", &TableLayout::music, 8, 0, { { 2, 2 }, { 4, 2 } } };
+static const VanillaTable kVanillaSkybox = {
+    "skybox",
+    &TableLayout::skybox,
+    40,
+    0,
+    { { 4, 2 }, { 8, 4 }, { 12, 4 }, { 16, 2 }, { 20, 4 }, { 24, 4 }, { 28, 2 }, { 32, 4 }, { 36, 4 } }
+};
+static const VanillaTable kVanillaSceneDef = {
+    "scene_def",
+    &TableLayout::sceneDef,
+    24,
+    0,
+    { { 2, 2 }, { 4, 2 }, { 6, 2 }, { 8, 2 }, { 10, 2 }, { 12, 2 }, { 14, 2 }, { 16, 2 }, { 20, 4 } }
+};
+static const VanillaTable* const kVanillaTables[] = { &kVanillaSceneRemap, &kVanillaReturnToLair, &kVanillaMusic,
+                                                      &kVanillaSkybox, &kVanillaSceneDef };
+
+static std::vector<uint32_t> ReadRowFields(const uint8_t* row, const VanillaTable& table) {
+    std::vector<uint32_t> fields;
+    for (const RowField& field : table.fields) {
+        fields.push_back(field.size == 4 ? ReadU32BE(row + field.offset) : ReadU16BE(row + field.offset));
+    }
+    return fields;
+}
+
+using VanillaRows = std::map<uint32_t, std::vector<uint32_t>>;
+
+namespace {
+struct VanillaTableCache {
+    std::unordered_map<const VanillaTable*, VanillaRows> tables;
+    bool attempted = false;
+};
+VanillaTableCache& GetVanillaTableCache() {
+    static VanillaTableCache cache;
+    return cache;
+}
+} // namespace
+
+// Vanilla's rows of `table` from hashes.yaml, or nullptr if it has none. Loaded lazily like the warps.
+static const VanillaRows* GetVanillaRows(const VanillaTable& table) {
+    auto& cache = GetVanillaTableCache();
+    if (!cache.attempted) {
+        cache.attempted = true;
+        const auto path = fs::path(Companion::Instance->GetAssetPath()) / "hashes.yaml";
+        if (fs::exists(path)) {
+            try {
+                YAML::Node root = YAML::LoadFile(path.string());
+                for (const VanillaTable* t : kVanillaTables) {
+                    YAML::Node rows = root[t->name];
+                    if (!rows || !rows.IsMap()) {
+                        continue;
+                    }
+                    VanillaRows& out = cache.tables[t];
+                    for (auto it = rows.begin(); it != rows.end(); ++it) {
+                        out[it->first.as<uint32_t>()] = it->second.as<std::vector<uint32_t>>();
+                    }
+                }
+                SPDLOG_INFO("Loaded {} vanilla tables from {}", cache.tables.size(), path.string());
+            } catch (const std::exception& e) {
+                // A half-read table would pass its missing rows off as new ones.
+                cache.tables.clear();
+                SPDLOG_WARN("Failed to load vanilla tables at {}: {}", path.string(), e.what());
+            }
+        }
+    }
+
+    auto it = cache.tables.find(&table);
+    return (it != cache.tables.end()) ? &it->second : nullptr;
+}
+
+// True unless hashes.yaml holds vanilla's `table` with this row under `key`.
+static bool RowDiffers(const VanillaTable& table, uint32_t key, const uint8_t* row) {
+    const VanillaRows* vanilla = GetVanillaRows(table);
+    if (vanilla == nullptr) {
+        return true;
+    }
+    auto it = vanilla->find(key);
+    return it == vanilla->end() || it->second != ReadRowFields(row, table);
+}
+
 // Custom-code blob detection
 //
 // Some hacks inject their own MIPS code at ROM 0x3F00000; the boot loader copies it up to
@@ -1269,7 +1374,7 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
             uint32_t f9Size = modSize;
             if (!haveVanF9) {
                 SPDLOG_WARN("[ConfigFactory] No vanilla F9CAE0 in this ROM (stock copy at 0x{:X} was overwritten); "
-                            "emitting all F9CAE0-derived entries instead of only differing ones.",
+                            "diffing its tables against hashes.yaml, or emitting them whole if it lacks them.",
                             VANILLA_F9CAE0);
             }
 
@@ -1287,7 +1392,7 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
 
                     uint16_t modLevel = ReadU16BE(modF9 + off + 2);
                     uint16_t vanLevel = haveVanF9 ? ReadU16BE(vanF9 + off + 2) : 0;
-                    if (!haveVanF9 || modLevel != vanLevel) {
+                    if (haveVanF9 ? modLevel != vanLevel : RowDiffers(kVanillaSceneRemap, mapId, modF9 + off)) {
                         blob.writeU16(mapId);
                         blob.writeU16(modLevel);
                         count++;
@@ -1315,7 +1420,8 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                     uint16_t modExit = ReadU16BE(modF9 + off + 2);
                     uint16_t vanMap = haveVanF9 ? ReadU16BE(vanF9 + off) : 0;
                     uint16_t vanExit = haveVanF9 ? ReadU16BE(vanF9 + off + 2) : 0;
-                    if (!haveVanF9 || modMap != vanMap || modExit != vanExit) {
+                    if (haveVanF9 ? modMap != vanMap || modExit != vanExit
+                                  : RowDiffers(kVanillaReturnToLair, i, modF9 + off)) {
                         blob.writeU8(static_cast<uint8_t>(i));
                         blob.writeU8(0); // pad
                         blob.writeU16(modMap);
@@ -1347,7 +1453,8 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                     if (mapId == 0)
                         continue;
 
-                    bool differs = !haveVanF9 || memcmp(modF9 + off, vanF9 + off, 8) != 0;
+                    bool differs = haveVanF9 ? memcmp(modF9 + off, vanF9 + off, 8) != 0
+                                             : RowDiffers(kVanillaMusic, mapId, modF9 + off);
                     if (differs) {
                         blob.writeU16(mapId);
                         blob.writeU16(ReadU16BE(modF9 + off + 2));
@@ -1385,7 +1492,8 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                         continue;
                     hackMaps.push_back(sceneId);
 
-                    bool differs = !haveVanF9 || memcmp(modF9 + off, vanF9 + off, 40) != 0;
+                    bool differs = haveVanF9 ? memcmp(modF9 + off, vanF9 + off, 40) != 0
+                                             : RowDiffers(kVanillaSkybox, sceneId, modF9 + off);
                     if (differs) {
                         blob.writeU16(sceneId);
                         // 3 layers: model (s16 LE), scale (f32 as u32 LE), rotation (f32 as
@@ -1407,12 +1515,21 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                 // a new map). Diff-only emission would leave the port falling back
                 // to its built-in vanilla table and drawing a sky the hack deleted.
                 // An all-zero entry makes the runtime override resolve to "no skybox".
+                std::vector<uint16_t> vanMaps;
                 for (uint32_t off = layout.skybox; haveVanF9 && off + 40 <= f9Size; off += 40) {
                     uint16_t vanId = ReadU16BE(vanF9 + off);
                     if (vanId == 0 && off > layout.skybox + 40)
                         break;
                     if (vanId == 0)
                         continue;
+                    vanMaps.push_back(vanId);
+                }
+                if (const VanillaRows* vanRows = haveVanF9 ? nullptr : GetVanillaRows(kVanillaSkybox)) {
+                    for (const auto& row : *vanRows) {
+                        vanMaps.push_back(static_cast<uint16_t>(row.first));
+                    }
+                }
+                for (uint16_t vanId : vanMaps) {
                     if (std::find(hackMaps.begin(), hackMaps.end(), vanId) != hackMaps.end())
                         continue;
                     blob.writeU16(vanId);
@@ -1447,7 +1564,8 @@ std::vector<char> BuildGameConfigBlob(const std::vector<uint8_t>& rom, const std
                     if (sceneId == 0)
                         continue;
 
-                    bool differs = !haveVanF9 || memcmp(modF9 + off, vanF9 + off, 24) != 0;
+                    bool differs = haveVanF9 ? memcmp(modF9 + off, vanF9 + off, 24) != 0
+                                             : RowDiffers(kVanillaSceneDef, sceneId, modF9 + off);
                     if (differs) {
                         blob.writeU16(sceneId);
                         blob.writeS16(static_cast<int16_t>(ReadU16BE(modF9 + off + 2))); // opa
@@ -2400,7 +2518,47 @@ void EmitAssetHashes(const std::filesystem::path& romPath, const std::filesystem
             }
         }
     }
+
+    // Vanilla's config tables, walked the way BuildGameConfigBlob walks a hack's.
+    size_t rowCount = 0;
     if (f9) {
+        out << "\n# Vanilla F9CAE0 tables, the reference for a hack that leaves no vanilla\n"
+            << "# F9CAE0 to diff against. Rows are keyed by map (return_to_lair: by world)\n"
+            << "# and hold their raw fields in the order the aGameConfig section writes them.\n";
+
+        const TableLayout vanilla{};
+        for (const VanillaTable* table : kVanillaTables) {
+            const uint32_t start = vanilla.*table->start;
+            out << table->name << ":\n";
+            for (uint32_t row = 0, off = start; off + table->stride <= f9Size; row++, off += table->stride) {
+                uint32_t key = row;
+                if (table->count != 0) {
+                    if (row == table->count) {
+                        break;
+                    }
+                } else {
+                    key = ReadU16BE(f9 + off);
+                    if (key == 0 && off > start + table->stride) {
+                        break;
+                    }
+                    if (key == 0) {
+                        continue;
+                    }
+                }
+                out << "  ";
+                if (table->count != 0) {
+                    out << key;
+                } else {
+                    out << "0x" << std::hex << std::uppercase << key << std::dec;
+                }
+                const std::vector<uint32_t> fields = ReadRowFields(f9 + off, *table);
+                for (size_t i = 0; i < fields.size(); i++) {
+                    out << (i == 0 ? ": [0x" : ", 0x") << std::hex << std::uppercase << fields[i] << std::dec;
+                }
+                out << "]\n";
+                rowCount++;
+            }
+        }
         free(f9);
     }
     if (ovl) {
@@ -2408,8 +2566,8 @@ void EmitAssetHashes(const std::filesystem::path& romPath, const std::filesystem
     }
     out.close();
 
-    SPDLOG_INFO("Hashed {} of {} slots ({} empty/zero-sized), {} vanilla warps -> {}", hashed, total, total - hashed,
-                warpCount, outputPath.string());
+    SPDLOG_INFO("Hashed {} of {} slots ({} empty/zero-sized), {} vanilla warps, {} vanilla table rows -> {}", hashed,
+                total, total - hashed, warpCount, rowCount, outputPath.string());
 }
 
 size_t CountModifiedSlots(const std::vector<uint8_t>& rom, const std::filesystem::path& hashesYamlPath) {
