@@ -122,6 +122,7 @@ static constexpr uint32_t CUSTOM_CODE_RAM_BASE = 0x80400000;
 static constexpr uint32_t CUSTOM_CODE_RAM_END = 0x80800000;
 static constexpr uint32_t CUSTOM_CODE_RAW_MAX_SIZE = 0x100000; // raw-blob window before 0xFF trim
 static constexpr int CUSTOM_CODE_MIN_INTERNAL_JALS = 4;        // self-call threshold
+static constexpr int CUSTOM_CODE_MIN_PROLOGUE_VOTES = 2;       // hook targets on prologues
 
 // Vanilla overlay locations and sizes
 static constexpr uint32_t VANILLA_OVERLAY_SIZE = 902656;
@@ -582,35 +583,32 @@ static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint3
         return false;
     }
 
-    uint32_t minTarget = *std::min_element(targets.begin(), targets.end());
-    uint32_t maxTarget = *std::max_element(targets.begin(), targets.end());
+    // Several hooks can share a target.
+    std::vector<uint32_t> entries(targets);
+    std::sort(entries.begin(), entries.end());
+    entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
+    uint32_t minTarget = entries.front();
+    uint32_t maxTarget = entries.back();
     uint32_t ramBase = minTarget & ~0xFFFFFu;
-    uint32_t windowEnd = ramBase + 0x100000;
 
-    // Raw ROM words that jump inside the hook window = the blob calling itself.
-    // Cluster them; asset data yields sparse coincidental hits, the blob a dense run.
-    std::vector<uint32_t> hits;
+    // Hand-written hook code seldom calls itself (Tooty's Adventure has 5 self-jumps
+    // in 29 KB), but its hook targets are function entries. Each `addiu $sp, $sp, -N`
+    // in the ROM votes for the store offset that would put a hook target on it.
+    std::unordered_map<uint32_t, int> votes;
     for (uint32_t off = 0; off + 4 <= rom.size(); off += 4) {
-        uint32_t w = ReadU32BE(rom.data() + off);
-        uint32_t op = w >> 26;
-        if (op != 2 && op != 3) {
+        if (!LooksLikeMipsFunctionPrologue(rom.data() + off)) {
             continue;
         }
-        uint32_t t = 0x80000000u | ((w & 0x03FFFFFFu) << 2);
-        if (t >= ramBase && t < windowEnd) {
-            hits.push_back(off);
+        for (uint32_t t : entries) {
+            if (off >= t - ramBase) {
+                votes[off - (t - ramBase)]++;
+            }
         }
     }
-    std::vector<std::pair<uint32_t, uint32_t>> clusters; // index range into hits
-    for (uint32_t i = 0; i < hits.size(); i++) {
-        if (!clusters.empty() && hits[i] - hits[clusters.back().second] < 0x4000) {
-            clusters.back().second = i;
-        } else {
-            clusters.push_back({ i, i });
-        }
-    }
-    std::sort(clusters.begin(), clusters.end(),
-              [](const auto& a, const auto& b) { return (a.second - a.first) > (b.second - b.first); });
+    std::vector<std::pair<uint32_t, int>> ranked(votes.begin(), votes.end());
+    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+        return a.second != b.second ? a.second > b.second : a.first < b.first;
+    });
 
     auto pageLive = [&rom](uint32_t p) {
         if (p + 0x1000 > rom.size()) {
@@ -625,13 +623,26 @@ static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint3
         return false;
     };
 
-    for (size_t c = 0; c < clusters.size() && c < 4; c++) {
-        // Page-expand the cluster to the full non-padding extent, trim trailing pad.
-        uint32_t start = hits[clusters[c].first] & ~0xFFFu;
+    for (const auto& vote : ranked) {
+        if (vote.second < CUSTOM_CODE_MIN_PROLOGUE_VOTES) {
+            break;
+        }
+        uint32_t store = vote.first;
+        // The targets must land on code rather than padding.
+        bool live = std::all_of(entries.begin(), entries.end(), [&](uint32_t t) {
+            uint32_t off = store + (t - ramBase);
+            uint32_t w = off + 4 <= rom.size() ? ReadU32BE(rom.data() + off) : 0;
+            return w != 0 && w != 0xFFFFFFFF;
+        });
+        if (!live) {
+            continue;
+        }
+        // Page-expand the targets to the full non-padding extent, trim trailing pad.
+        uint32_t start = (store + (minTarget - ramBase)) & ~0xFFFu;
         while (start >= 0x1000 && pageLive(start - 0x1000)) {
             start -= 0x1000;
         }
-        uint32_t end = (hits[clusters[c].second] + 0xFFF) & ~0xFFFu;
+        uint32_t end = (store + (maxTarget - ramBase) + 0xFFF) & ~0xFFFu;
         while (end < rom.size() && pageLive(end)) {
             end += 0x1000;
         }
@@ -641,28 +652,6 @@ static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint3
         }
         uint32_t len = end - start;
         if (len < 0x100 || len > 0x200000) {
-            continue;
-        }
-        // The store must cover every hook target, and the targets must land on
-        // code rather than padding.
-        if (len < maxTarget - ramBase + 4) {
-            continue;
-        }
-        int live = 0;
-        for (uint32_t t : targets) {
-            uint32_t off = start + (t - ramBase);
-            if (off + 4 <= end && ReadU32BE(rom.data() + off) != 0) {
-                live++;
-            }
-        }
-        if (live * 2 < static_cast<int>(targets.size())) {
-            continue;
-        }
-        bool prologue = false;
-        for (uint32_t off = start; off + 4 <= end && !prologue; off += 4) {
-            prologue = LooksLikeMipsFunctionPrologue(rom.data() + off);
-        }
-        if (!prologue) {
             continue;
         }
 
@@ -716,7 +705,8 @@ static bool DetectCustomCodeBlob(const std::vector<uint8_t>& rom, uint32_t& outB
         std::memset(outBlobSha1, 0, 20);
     }
 
-    if (rom.size() < CUSTOM_CODE_ROM_OFFSET) {
+    // No hack is smaller than the stock 16 MB ROM
+    if (rom.size() < 0x1000000) {
         return false;
     }
 
