@@ -446,7 +446,8 @@ static bool ScanWarpDestDiff(const uint8_t* vanOvl, const uint8_t* modOvl, uint3
 // address its %hi/%lo pair builds. core1's overlayAddressMap gives each overlay's RAM layout.
 
 // Where BuildGameConfigBlob reads the tables: offsets into core2's data (F9CAE0) and the lair's
-// (FCF698), and the RAM the warp and title pointers point into. A BB build keeps vanilla's.
+// (FCF698), and the RAM the warp and title pointers point into. A BB build keeps vanilla's, and
+// leaves the sizes and lairRom at 0.
 struct TableLayout {
     uint32_t sceneDef = 0x7650;
     uint32_t sceneRemap = 0x8288;
@@ -460,7 +461,6 @@ struct TableLayout {
     uint32_t codeBase = N64_OVL_BASE;
     uint32_t dataBase = 0x80363590;
     WarpTailCalls warpCalls = kWarpTailCalls;
-    // Rebuilt builds only.
     uint32_t dataSize = 0;
     uint32_t lairRom = 0;
     uint32_t lairDataSize = 0;
@@ -471,6 +471,7 @@ static constexpr uint32_t BOOT_CORE1_ROM_HI = 0x107A;
 static constexpr uint32_t BOOT_CORE1_ROM_LO = 0x1082;
 static constexpr uint32_t BOOT_LAIR_ROM_HI = 0x2902;
 static constexpr uint32_t BOOT_LAIR_ROM_LO = 0x292A;
+
 static constexpr uint32_t CORE1_RAM_BASE = 0x8023DA20;
 
 // overlayAddressMap rows: {name, ram_start, ram_end, rom_start, rom_end, text_start, text_end,
@@ -771,7 +772,7 @@ VanillaTableCache& GetVanillaTableCache() {
 }
 } // namespace
 
-// Vanilla's rows of `table` from hashes.yaml, or nullptr if it has none. Loaded lazily like the warps.
+// Vanilla's rows of `table` from hashes.yaml, or nullptr if it has none.
 static const VanillaRows* GetVanillaRows(const VanillaTable& table) {
     auto& cache = GetVanillaTableCache();
     if (!cache.attempted) {
@@ -970,9 +971,8 @@ static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint3
     uint32_t maxTarget = entries.back();
     uint32_t ramBase = minTarget & ~0xFFFFFu;
 
-    // Hand-written hook code seldom calls itself (Tooty's Adventure has 5 self-jumps
-    // in 29 KB), but its hook targets are function entries. Each `addiu $sp, $sp, -N`
-    // in the ROM votes for the store offset that would put a hook target on it.
+    // Hook targets are function entries: each `addiu $sp, $sp, -N` in the ROM votes
+    // for the store offset that would put a hook target on it.
     std::unordered_map<uint32_t, int> votes;
     for (uint32_t off = 0; off + 4 <= rom.size(); off += 4) {
         if (!LooksLikeMipsFunctionPrologue(rom.data() + off)) {
@@ -2519,7 +2519,7 @@ void EmitAssetHashes(const std::filesystem::path& romPath, const std::filesystem
         }
     }
 
-    // Vanilla's config tables, walked the way BuildGameConfigBlob walks a hack's.
+    // Vanilla's config tables, ended where BuildGameConfigBlob's loops end a hack's.
     size_t rowCount = 0;
     if (f9) {
         out << "\n# Vanilla F9CAE0 tables, the reference for a hack that leaves no vanilla\n"
