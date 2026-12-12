@@ -725,6 +725,10 @@ std::optional<std::shared_ptr<IParsedData>> BKAssetFactory::parse(std::vector<ui
         SPDLOG_INFO("BB romhack config detected ({} bytes), writing to o2r as '{}'", configBlob.size(), romName);
         Companion::Instance->RegisterCompanionFile("aGameConfig", configBlob);
     }
+    // For ports that read data out of the hack's code
+    if (const std::vector<uint8_t> code = romhackMode ? GetCustomCode(rom) : std::vector<uint8_t>(); !code.empty()) {
+        Companion::Instance->RegisterCompanionFile("aCustomCode", std::vector<char>(code.begin(), code.end()));
+    }
 
     return std::make_shared<BKAssetData>(assetTableInfo, symbolMap, emptyIds);
 }

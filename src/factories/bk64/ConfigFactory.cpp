@@ -1213,14 +1213,14 @@ bool GetCustomCodeBlobInfo(const std::vector<uint8_t>& rom, CustomCodeKind& outK
     return true;
 }
 
-// The custom code's bytes, decompressed, or none if Torch finds none.
+// The injected custom code's bytes, decompressed, or none. BB's globalization framework doesn't count.
 std::vector<uint8_t> GetCustomCode(const std::vector<uint8_t>& rom) {
     uint32_t blobRom = 0, firstTarget = 0, ramBase = 0;
     int jalCount = 0;
     CustomCodeKind kind = CustomCodeKind::NONE;
     std::vector<uint8_t> payload;
     DetectCustomCodeBlob(rom, blobRom, jalCount, firstTarget, ramBase, kind, nullptr, &payload);
-    return payload;
+    return kind == CustomCodeKind::BB_INJECTED ? payload : std::vector<uint8_t>();
 }
 
 bool HasCustomCodeBlob(const std::vector<uint8_t>& rom) {
