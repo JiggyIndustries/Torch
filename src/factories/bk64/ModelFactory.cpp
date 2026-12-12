@@ -496,12 +496,10 @@ std::optional<std::shared_ptr<IParsedData>> ModelFactory::parse(std::vector<uint
             texInfo.tlutColors = 0;
             texInfo.textureDataOffset = textureDataOffset;
 
+            // A hack can leave an entry of no known type, which the game gives no
+            // palette.
             const TexelFormat* format = ModelTextureFormat(textureType);
-            if (format == nullptr) {
-                throw std::runtime_error("BK64::ModelFactory: Invalid Texture Format Found " +
-                                         std::to_string(textureType));
-            }
-            if (IsIndexed(*format)) {
+            if (format != nullptr && IsIndexed(*format)) {
                 texInfo.tlutColors = (uint32_t)TlutColors(*format);
             }
 
