@@ -180,6 +180,7 @@ bool HasCustomCodeBlob(const std::vector<uint8_t>& rom);
 // the detected blob's kind and its SHA1 as 40 lowercase hex chars + NUL.
 // Returns false (kind NONE, empty hash) when no blob is found.
 bool GetCustomCodeBlobInfo(const std::vector<uint8_t>& rom, CustomCodeKind& outKind, char outSha1Hex[41]);
+std::vector<uint8_t> GetCustomCode(const std::vector<uint8_t>& rom);
 
 // Maintainer tool, creates a hashes.yml.
 void EmitAssetHashes(const std::filesystem::path& romPath, const std::filesystem::path& outputPath);

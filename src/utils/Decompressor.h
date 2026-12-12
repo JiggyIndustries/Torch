@@ -42,5 +42,6 @@ public:
     static uint32_t TranslateAddr(uint32_t addr, bool baseAddress = false);
     static bool IsSegmented(uint32_t addr);
 
+    static void Cache(uint32_t offset, uint8_t* data, size_t size);
     static void ClearCache();
 };

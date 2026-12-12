@@ -349,6 +349,13 @@ bool Decompressor::IsSegmented(uint32_t addr) {
     return false;
 }
 
+// Stands in for what Decode would read at `offset`, for data the ROM holds in a form it can't
+// decode. Takes `data`, which must come from malloc.
+void Decompressor::Cache(uint32_t offset, uint8_t* data, size_t size) {
+    std::lock_guard<std::mutex> lock(gDecompCacheMutex);
+    gCachedChunks[offset] = new DataChunk{ data, size };
+}
+
 void Decompressor::ClearCache() {
     std::lock_guard<std::mutex> lock(gDecompCacheMutex);
     for (auto& [key, value] : gCachedChunks) {

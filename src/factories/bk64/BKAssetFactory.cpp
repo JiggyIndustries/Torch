@@ -1,6 +1,7 @@
 #include "BKAssetFactory.h"
 #include "Companion.h"
 #include "ConfigFactory.h"
+#include "CorruptedJiggies.h"
 #include "BKAssetTable.h"
 #include "factories/banjo/BanjoAssetTable.h"
 #include "spdlog/spdlog.h"
@@ -352,6 +353,11 @@ std::optional<std::shared_ptr<IParsedData>> BKAssetFactory::parse(std::vector<ui
 
     const auto& rom = Companion::Instance->GetRomData();
     const bool romhackMode = IsRomhack(rom);
+    if (const auto& slot = assetTableInfo.at(kCorruptedJiggiesSlot);
+        romhackMode && slot.tFlag != 4 &&
+        EmitCorruptedJiggiesAssets(buffer, dataStartRomOffset + slot.offset, slotSize(slot.offset))) {
+        leftOut.insert(kCorruptedJiggiesSlot);
+    }
     size_t skipHits = 0;
     size_t skipMisses = 0;
     size_t parseFailures = 0;

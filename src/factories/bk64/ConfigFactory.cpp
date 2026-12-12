@@ -914,7 +914,7 @@ static void CollectExtendedRamJumps(const uint8_t* ovl, uint32_t size, std::vect
 // Strategy 3: nothing in the 0x3F00000 window at all.
 static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint32_t& outBlobRomOffset,
                                           int& outHookCount, uint32_t& outFirstTarget, uint32_t& outRamBase,
-                                          uint8_t outBlobSha1[20]) {
+                                          uint8_t outBlobSha1[20], std::vector<uint8_t>* outPayload) {
     uint32_t ovlSize = 0, ovlAddr = 0;
     uint8_t* ovl = FindPatchedOverlay(rom, ovlSize, ovlAddr);
     if (ovl == nullptr) {
@@ -1041,6 +1041,9 @@ static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint3
         if (outBlobSha1) {
             Sha1Into(rom.data() + start, len, outBlobSha1);
         }
+        if (outPayload) {
+            outPayload->assign(rom.begin() + start, rom.begin() + end);
+        }
         SPDLOG_WARN("[ConfigFactory] Overlay-hooked custom code: {} overlay hooks into RAM 0x{:08X}+, raw blob "
                     "at ROM 0x{:X} ({} bytes)",
                     targets.size(), ramBase, start, len);
@@ -1074,7 +1077,7 @@ static bool DetectOverlayHookedCustomCode(const std::vector<uint8_t>& rom, uint3
 // act on it.
 static bool DetectCustomCodeBlob(const std::vector<uint8_t>& rom, uint32_t& outBlobRomOffset, int& outInternalJalCount,
                                  uint32_t& outFirstInternalTarget, uint32_t& outRamBase, CustomCodeKind& outKind,
-                                 uint8_t outBlobSha1[20]) {
+                                 uint8_t outBlobSha1[20], std::vector<uint8_t>* outPayload = nullptr) {
     outBlobRomOffset = 0;
     outInternalJalCount = 0;
     outFirstInternalTarget = 0;
@@ -1119,6 +1122,9 @@ static bool DetectCustomCodeBlob(const std::vector<uint8_t>& rom, uint32_t& outB
         }
         outBlobRomOffset = off;
         outKind = CustomCodeKind::BB_INJECTED;
+        if (outPayload) {
+            *outPayload = std::move(payload);
+        }
         return true;
     }
 
@@ -1136,6 +1142,9 @@ static bool DetectCustomCodeBlob(const std::vector<uint8_t>& rom, uint32_t& outB
             if (CheckCustomCodePayload(payload, outInternalJalCount, outFirstInternalTarget, outRamBase, outBlobSha1)) {
                 outBlobRomOffset = CUSTOM_CODE_ROM_OFFSET;
                 outKind = CustomCodeKind::BB_GLOBALIZATION;
+                if (outPayload) {
+                    *outPayload = std::move(payload);
+                }
                 return true;
             }
         }
@@ -1144,7 +1153,7 @@ static bool DetectCustomCodeBlob(const std::vector<uint8_t>& rom, uint32_t& outB
     // Strategy 3: nothing in the standard window; look for hooks baked into the
     // booted overlays and chase them to the store.
     if (DetectOverlayHookedCustomCode(rom, outBlobRomOffset, outInternalJalCount, outFirstInternalTarget, outRamBase,
-                                      outBlobSha1)) {
+                                      outBlobSha1, outPayload)) {
         outKind = CustomCodeKind::BB_INJECTED;
         return true;
     }
@@ -1202,6 +1211,16 @@ bool GetCustomCodeBlobInfo(const std::vector<uint8_t>& rom, CustomCodeKind& outK
     }
     Sha1HexString(sha1, outSha1Hex);
     return true;
+}
+
+// The custom code's bytes, decompressed, or none if Torch finds none.
+std::vector<uint8_t> GetCustomCode(const std::vector<uint8_t>& rom) {
+    uint32_t blobRom = 0, firstTarget = 0, ramBase = 0;
+    int jalCount = 0;
+    CustomCodeKind kind = CustomCodeKind::NONE;
+    std::vector<uint8_t> payload;
+    DetectCustomCodeBlob(rom, blobRom, jalCount, firstTarget, ramBase, kind, nullptr, &payload);
+    return payload;
 }
 
 bool HasCustomCodeBlob(const std::vector<uint8_t>& rom) {
